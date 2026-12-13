@@ -7,7 +7,6 @@ A signed-in user uploads a video in Portuguese or English. The app makes it play
 ## 2. How to read this document
 
 - Each criterion has an ID, such as `UP-1`, for tests to reference.
-- **** marks a number proposed in this draft rather than given by the product owner. Confirm or change it before writing its test.
 - The **Check** column says how a criterion is verified:
   - **T**: automated test, must pass every time.
   - **E**: evaluation against the reference set in section 4.
@@ -188,4 +187,3 @@ The app is done when:
 1. 100% of **T** criteria pass in one run, with at least 1 test referencing each ID.
 2. 100% of **E** criteria meet their thresholds in one evaluation run on the full reference set.
 3. 100% of **M** criteria are met on the deployed app, with the measurements recorded.
-4. No **** remains: every proposed number has been confirmed or changed.
