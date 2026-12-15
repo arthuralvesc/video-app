@@ -7,12 +7,13 @@ Any signed-in user can then search inside one video and ask questions, with answ
 
 ## Commands
 
-Run from `api/`; there is no root `package.json` yet.
+`check` and `test:e2e` run from the root or `api/`; the rest run from `api/`. Install from the root (`npm install`), which owns the only lockfile.
 
 - Dev: `npm run dev`
 - Gate: `npm run check` (types, lint, unit tests; **not** e2e, which is `npm run test:e2e`)
-- One file: `npm test -- src/app.controller.spec.ts`
-- One test: `npm test -- src/app.controller.spec.ts -t "test name"`
+- End-to-end: `npm run test:e2e` (Playwright builds and starts the API on port 3100; files end in `.e2e.ts`)
+- One file: `npm test -- src/lib/settings/settings.spec.ts`
+- One test: `npm test -- src/lib/settings/settings.spec.ts -t "test name"`
 - A mistyped path still exits 0 (`--passWithNoTests`): confirm the test count in the output.
 - Local services, from the root: `docker compose up -d` (Postgres on 55301, S3 on 55307)
 
