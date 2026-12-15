@@ -2,3 +2,5 @@ node_modules/
 dist/
 *.tsbuildinfo
 *.license
+test-results/
+playwright-report/

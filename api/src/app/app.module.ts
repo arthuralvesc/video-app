@@ -1,0 +1,11 @@
+import { type DynamicModule, Module } from '@nestjs/common';
+import { SettingsModule } from '../lib/settings/settings.module.js';
+import type { Settings } from '../lib/settings/settings.js';
+import { HealthController } from './health/health.controller.js';
+
+@Module({ controllers: [HealthController] })
+export class AppModule {
+  static forRoot(settings: Settings): DynamicModule {
+    return { module: AppModule, imports: [SettingsModule.forRoot(settings)] };
+  }
+}
