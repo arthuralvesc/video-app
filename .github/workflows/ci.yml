@@ -40,3 +40,4 @@ jobs:
       - run: npm ci
       - run: npm run check
       - run: npm run test:e2e
+      - run: bash scripts/check-tests.sh ${{ matrix.project }}

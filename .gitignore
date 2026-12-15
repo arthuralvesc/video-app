@@ -4,3 +4,4 @@ dist/
 *.license
 test-results/
 playwright-report/
+.claude/tests-locked
