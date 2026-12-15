@@ -1,0 +1,31 @@
+# .github/workflows/review-ai.yml: review with the Claude Code GitHub Action
+name: review-ai
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review]
+
+jobs:
+  review:
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7
+        with: { fetch-depth: 1 }
+      - uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            Review this PR against AGENTS.md, REVIEW.md and against the criteria from docs/spec.md cited in the description.
+            Comment inline only on: bugs, swallowed errors, missing resource-owner checks (AC-3, AC-4),
+            SQL built with strings, spec edge cases without a test, weakened tests,
+            helpers that duplicate something in api/src/lib.
+            Don't comment on style (lint covers it). If there's nothing, don't comment. Don't approve.
+          claude_args: |
+            --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr diff:*),Bash(gh pr view:*),Bash(gh pr comment:*)"
