@@ -1,13 +1,17 @@
-import { Global, Module } from '@nestjs/common';
-import { loadSettings } from './settings.js';
+import { type DynamicModule, Global, Module } from '@nestjs/common';
+import type { Settings } from './settings.js';
 
 export const SETTINGS = Symbol('SETTINGS');
 
+/** Provides settings that `main.ts` already validated, so they are parsed once. */
 @Global()
-@Module({
-  providers: [
-    { provide: SETTINGS, useFactory: () => loadSettings(process.env) },
-  ],
-  exports: [SETTINGS],
-})
-export class SettingsModule {}
+@Module({})
+export class SettingsModule {
+  static forRoot(settings: Settings): DynamicModule {
+    return {
+      module: SettingsModule,
+      providers: [{ provide: SETTINGS, useValue: settings }],
+      exports: [SETTINGS],
+    };
+  }
+}

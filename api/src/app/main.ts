@@ -10,6 +10,6 @@ try {
   process.exit(1);
 }
 
-const app = await NestFactory.create(AppModule);
+const app = await NestFactory.create(AppModule.forRoot(settings));
 app.enableShutdownHooks();
 await app.listen(settings.PORT);
