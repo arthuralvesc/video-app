@@ -1,8 +1,14 @@
 import { NestFactory } from '@nestjs/core';
+import { loadSettings, type Settings } from '../lib/settings/settings.js';
 import { AppModule } from './app.module.js';
 
-async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
-  await app.listen(process.env.PORT ?? 3000);
+let settings: Settings;
+try {
+  settings = loadSettings(process.env);
+} catch (error) {
+  console.error((error as Error).message);
+  process.exit(1);
 }
-await bootstrap();
+
+const app = await NestFactory.create(AppModule);
+await app.listen(settings.PORT);
