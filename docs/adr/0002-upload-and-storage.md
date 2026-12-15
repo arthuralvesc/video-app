@@ -1,6 +1,6 @@
 # 0002. Upload, storage and deletion
 
-- **Status:** Accepted, except the local storage server (see *To settle*)
+- **Status:** Accepted
 - **Date:** 2026-12-13
 
 ## Context
@@ -9,7 +9,7 @@ Files reach 10 GB. R2 limits a single upload request to about 5 GB, so larger fi
 
 ## Decision
 
-**Storage:** any S3-compatible service, accessed through the AWS S3 client. Production uses Cloudflare R2. All of a video's files share one prefix, `videos/{id}/`.
+**Storage:** any S3-compatible service, accessed through the AWS S3 client. Production uses Cloudflare R2. Local development and integration tests use **AIStor Free**, MinIO's successor, as a single container (`quay.io/minio/aistor/minio`) with a pinned tag. All of a video's files share one prefix, `videos/{id}/`.
 
 **Upload:**
 1. The API checks the declared size and type, then opens a multipart upload.
@@ -32,15 +32,19 @@ Files reach 10 GB. R2 limits a single upload request to about 5 GB, so larger fi
 - Storage must allow browser uploads from the web app's address and expose the `ETag` header.
 - The S3 client must calculate checksums only when required, or presigned uploads to R2 can fail.
 - R2 also aborts incomplete uploads after 7 days by default, which matches our cleanup.
+- AIStor Free needs a license to be usable. It is free, but every developer machine and CI must have one, supplied as `minio.license` in the repository root and never committed.
+- AIStor Free runs on a single node and comes without support, which is enough because production doesn't use it.
 
 ## To settle
 
-**Local storage server.** The original choice, MinIO, is no longer an option: its repository is archived as unmaintained and its Docker Hub image is gone. Candidates are AIStor Free (MinIO's successor), Garage and SeaweedFS. Pick the first that passes a test of multipart upload, listing parts, presigned URLs and browser access rules. Production isn't affected.
+**AIStor Free compatibility.** Before relying on it, confirm that it passes a test of multipart upload, listing parts, presigned URLs and browser access rules, including the exposed `ETag` header. If it fails, try Garage, then SeaweedFS. Production isn't affected.
 
 ## Alternatives considered
 
 - **Upload through the API:** ties up the server for hours on large files.
 - **Single presigned upload:** can't reach 10 GB or resume.
 - **Deleting the original after processing:** cheaper, but you chose to keep it.
+- **MinIO for local storage:** the original choice, but its repository is archived as unmaintained and its Docker Hub image is gone.
+- **Garage or SeaweedFS for local storage:** need no license, and remain the fallback if AIStor Free fails the compatibility test.
 
 **Spec criteria:** UP-1 to UP-8, AC-6, DE-1 to DE-8

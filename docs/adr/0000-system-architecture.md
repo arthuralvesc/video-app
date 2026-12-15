@@ -9,7 +9,7 @@ The app described in [the spec](../spec.md) has three kinds of work: a web inter
 
 ## Decision
 
-- **One repository** with npm workspaces: `apps/web` and `apps/api`.
+- **One repository** with npm workspaces: `video-app/app` and `video-app/api`.
 - **Web:** Next.js 16 and Tailwind CSS, deployed on Vercel.
 - **API and worker:** one NestJS 12 (ESM, TypeScript) codebase with two entrypoints, one for HTTP and one for background jobs. They share one Docker image, which includes ffmpeg, and run as two Railway services.
 - **Data:** PostgreSQL 17 on Neon, files on Cloudflare R2.

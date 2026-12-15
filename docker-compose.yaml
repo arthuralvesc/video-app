@@ -14,9 +14,9 @@ services:
       interval: 2s
       retries: 20
 
-  minio:
-    image: chainguard/minio:latest
-    command: ["server", "/data", "--console-address", ":9001"]
+  aistor:
+    image: quay.io/minio/aistor/minio:RELEASE.2026-09-19T17-05-25Z
+    command: ["minio", "server", "/data", "--console-address", ":9001", "--license", "/run/secrets/aistor_license"]
     environment:
       MINIO_ROOT_USER: minio
       MINIO_ROOT_PASSWORD: minio12345
@@ -24,8 +24,18 @@ services:
       - "55307:9000" # S3 API
       - "55308:9001" # console on browser
     volumes:
-      - miniodata:/data
+      - aistordata:/data
+    secrets:
+      - aistor_license
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:9000/minio/health/cluster"]
+      interval: 2s
+      retries: 20
+
+secrets:
+  aistor_license:
+    file: ./minio.license # not committed; see ADR 0002
 
 volumes:
   dbdata:
-  miniodata:
+  aistordata:
