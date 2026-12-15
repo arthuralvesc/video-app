@@ -1,0 +1,15 @@
+# default: the owner reviews
+*                         @arthuralvesc
+
+# permissions and data need someone who knows the area
+/api/src/app/auth/        @arthuralvesc
+/api/src/db/              @arthuralvesc
+
+# the harness itself: whoever changes the gate isn't whoever it blocks
+/.github/                 @arthuralvesc
+/.claude/                 @arthuralvesc
+/scripts/check-tests.sh   @arthuralvesc
+/api/.oxlintrc.json       @arthuralvesc
+/AGENTS.md                @arthuralvesc
+/CLAUDE.md                @arthuralvesc
+/REVIEW.md                @arthuralvesc
