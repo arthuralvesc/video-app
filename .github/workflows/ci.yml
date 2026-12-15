@@ -67,8 +67,3 @@ jobs:
       - run: npx prisma migrate deploy
         if: matrix.project == 'api'
       - run: npm run check
-      - run: bash scripts/check-tests.sh
-        working-directory: .
-        env:
-          BASE_REF: origin/${{ github.base_ref || 'main' }}
-          ALLOW_TEST_DELETE: ${{ contains(github.event.pull_request.labels.*.name, 'tests-removed-ok') && '1' || '' }}

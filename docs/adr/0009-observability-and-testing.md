@@ -23,7 +23,7 @@ We need to see AI cost, speed and failures, and track usage per user without blo
 | Level | Tools | Scope |
 |---|---|---|
 | Unit | Vitest | Timestamps, citation checks, limits, permissions |
-| Integration (T) | Vitest, Supertest | Real PostgreSQL, storage and ffmpeg; AI models mocked |
+| Integration (T) | Vitest, Playwright (end-to-end, through the running API) | Real PostgreSQL, storage and ffmpeg; AI models mocked |
 | Evaluation (E) | Separate command | Real AI providers on the reference set |
 | Measurement (M) | Run on the deployed app | Speed and processing time |
 
