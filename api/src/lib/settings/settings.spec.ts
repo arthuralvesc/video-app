@@ -1,6 +1,7 @@
 import { loadSettings } from './settings.js';
 
 const local = {
+  DATABASE_URL: 'postgres://app:app@localhost:55301/videos',
   S3_ENDPOINT: 'http://localhost:55307',
   S3_REGION: 'auto',
   S3_ACCESS_KEY_ID: 'minio',
@@ -11,6 +12,7 @@ const local = {
 
 const production = {
   NODE_ENV: 'production',
+  DATABASE_URL: 'postgres://prod-user:db-password@db.example.com/videos',
   S3_ENDPOINT: 'https://account.r2.cloudflarestorage.com',
   S3_ACCESS_KEY_ID: 'key-id',
   S3_SECRET_ACCESS_KEY: 'super-secret-value',
@@ -27,10 +29,11 @@ describe('loadSettings', () => {
     });
   });
 
-  it('requires every storage variable when NODE_ENV is unset', () => {
+  it('requires every service variable when NODE_ENV is unset', () => {
     const load = () =>
       loadSettings({ S3_ENDPOINT: 'https://x.r2.cloudflarestorage.com' });
     for (const name of [
+      'DATABASE_URL',
       'S3_ACCESS_KEY_ID',
       'S3_SECRET_ACCESS_KEY',
       'S3_BUCKET',
@@ -47,7 +50,7 @@ describe('loadSettings', () => {
   });
 
   it.each(['development', 'test'])(
-    'defaults storage to the local Compose values in %s',
+    'defaults the database and storage to the local Compose values in %s',
     (env) => {
       expect(loadSettings({ NODE_ENV: env })).toMatchObject(local);
     },
@@ -62,6 +65,7 @@ describe('loadSettings', () => {
   });
 
   it.each([
+    'DATABASE_URL',
     'S3_ENDPOINT',
     'S3_ACCESS_KEY_ID',
     'S3_SECRET_ACCESS_KEY',
@@ -109,5 +113,16 @@ describe('loadSettings', () => {
     expect(message).not.toMatch(
       /secret-env-value|secret-port-value|super-secret-value|key-id/,
     );
+  });
+
+  it('rejects a DATABASE_URL that is not a URL without showing it', () => {
+    let message = '';
+    try {
+      loadSettings({ ...production, DATABASE_URL: 'db-password not a url' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/DATABASE_URL/);
+    expect(message).not.toMatch(/db-password/);
   });
 });
