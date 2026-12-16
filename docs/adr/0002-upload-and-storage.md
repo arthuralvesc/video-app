@@ -39,6 +39,8 @@ Files reach 10 GB. R2 limits a single upload request to about 5 GB, so larger fi
 
 **AIStor Free compatibility.** Before relying on it, confirm that it passes a test of multipart upload, listing parts, presigned URLs and browser access rules, including the exposed `ETag` header. If it fails, try Garage, then SeaweedFS. Production isn't affected.
 
+**Result (2026-12-16): passed.** `api/test/storage-compat.int.spec.ts` passes against `RELEASE.2026-09-19T17-05-25Z`: presigned multipart parts, CORS preflight and exposed `ETag` for the web origin, none for other origins, `ListParts` for resume, real size on completion, presigned `GET` and abort. AIStor Free stays. Observed: a `DeleteObjects` waited until an unread presigned `GET` of the same object was closed; deletion (#18) should allow for downloads in progress.
+
 ## Alternatives considered
 
 - **Upload through the API:** ties up the server for hours on large files.

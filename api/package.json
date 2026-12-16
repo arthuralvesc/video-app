@@ -22,7 +22,8 @@
     "test:cov": "vitest run --coverage",
     "test:debug": "vitest --inspect-brk --no-file-parallelism",
     "test:e2e": "playwright test",
-    "check": "npm run typecheck && npm run lint && npm run test"
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "test:int": "vitest run --project int"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "3.1191.0",
@@ -42,9 +43,11 @@
     "@playwright/test": "1.66.0",
     "@types/express": "^5.0.0",
     "@types/node": "^24.0.0",
+    "@types/pg": "8.23.1",
     "@vitest/coverage-v8": "^4.1.2",
     "oxlint": "^1.58.0",
     "oxlint-tsgolint": "^7.0.2001",
+    "pg": "8.23.1",
     "prettier": "^3.4.2",
     "source-map-support": "^0.5.21",
     "typescript": "^6.0.2",
