@@ -9,6 +9,7 @@
   },
   "scripts": {
     "check": "npm run check -w api",
-    "test:e2e": "npm run test:e2e -w api"
+    "test:e2e": "npm run test:e2e -w api",
+    "test:int": "npm run test:int -w api"
   }
 }
