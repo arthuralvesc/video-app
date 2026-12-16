@@ -25,6 +25,9 @@ const MiB = 1024 * 1024;
 
 let prefix: string;
 let Key: string;
+// An unread body keeps a GET open, and AIStor holds deletes until it ends,
+// so afterEach closes these before cleanup, even when an assertion failed.
+const downloads: Response[] = [];
 
 beforeEach(() => {
   prefix = `videos/${randomUUID()}/`;
@@ -32,6 +35,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
+  for (const response of downloads.splice(0)) {
+    if (!response.bodyUsed) await response.body?.cancel();
+  }
   const uploads = await s3.send(
     new ListMultipartUploadsCommand({ Bucket, Prefix: prefix }),
   );
@@ -48,12 +54,13 @@ afterEach(async () => {
     new ListObjectsV2Command({ Bucket, Prefix: prefix }),
   );
   if (objects.Contents?.length) {
-    await s3.send(
+    const { Errors } = await s3.send(
       new DeleteObjectsCommand({
         Bucket,
         Delete: { Objects: objects.Contents.map((o) => ({ Key: o.Key })) },
       }),
     );
+    expect(Errors ?? []).toEqual([]);
   }
 });
 
@@ -80,6 +87,12 @@ async function putPart(UploadId: string, PartNumber: number, body: Buffer) {
     body: new Uint8Array(body),
   });
   expect(response.status).toBe(200);
+  return response;
+}
+
+async function download(url: string, from: string): Promise<Response> {
+  const response = await fetch(url, { headers: { Origin: from } });
+  downloads.push(response);
   return response;
 }
 
@@ -163,17 +176,15 @@ describe('AIStor compatibility (ADR 0002)', () => {
       new GetObjectCommand({ Bucket, Key }),
       { expiresIn: 600 },
     );
-    const download = await fetch(getUrl, { headers: { Origin: origin } });
-    expect(download.status).toBe(200);
-    expect(download.headers.get('access-control-allow-origin')).toBe(origin);
-    expect(Buffer.from(await download.arrayBuffer()).equals(expected)).toBe(
+    const allowed = await download(getUrl, origin);
+    expect(allowed.status).toBe(200);
+    expect(allowed.headers.get('access-control-allow-origin')).toBe(origin);
+    expect(Buffer.from(await allowed.arrayBuffer()).equals(expected)).toBe(
       true,
     );
 
-    const foreign = await fetch(getUrl, { headers: { Origin: foreignOrigin } });
+    const foreign = await download(getUrl, foreignOrigin);
     expect(foreign.headers.get('access-control-allow-origin')).toBeNull();
-    // An unread body keeps the GET open, and AIStor holds deletes until it ends.
-    await foreign.body?.cancel();
   });
 
   it('removes an open upload on abort', async () => {
