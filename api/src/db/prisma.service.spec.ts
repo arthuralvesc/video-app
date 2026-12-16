@@ -4,7 +4,6 @@ import { HealthController } from '../app/health/health.controller.js';
 import { SettingsModule } from '../lib/settings/settings.module.js';
 import { loadSettings } from '../lib/settings/settings.js';
 import { DbModule } from './db.module.js';
-import { PrismaClient } from './generated/client.js';
 import { PrismaService } from './prisma.service.js';
 
 // Nothing listens on port 1, so any attempt to connect would fail.
@@ -19,7 +18,10 @@ describe('DbModule (plan #5)', () => {
       imports: [SettingsModule.forRoot(unreachable), DbModule],
     }).compile();
 
-    expect(moduleRef.get(PrismaService)).toBeInstanceOf(PrismaClient);
+    // Prisma 7 clients are proxies, so `instanceof PrismaClient` is false.
+    const prisma = moduleRef.get(PrismaService);
+    expect(prisma.video).toBeDefined();
+    expect(prisma.videoStage).toBeDefined();
   });
 
   it('disconnects when the app shuts down', async () => {
@@ -40,7 +42,7 @@ describe('DbModule (plan #5)', () => {
     }).compile();
     const app = await moduleRef.createNestApplication().init();
 
-    expect(moduleRef.get(PrismaService)).toBeInstanceOf(PrismaClient);
+    expect(moduleRef.get(PrismaService).video).toBeDefined();
     expect(moduleRef.get(HealthController).check()).toEqual({ status: 'ok' });
     await app.close();
   });
