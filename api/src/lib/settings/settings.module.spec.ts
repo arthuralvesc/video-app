@@ -1,6 +1,6 @@
 import { Test } from '@nestjs/testing';
 import { SETTINGS, SettingsModule } from './settings.module.js';
-import type { Settings } from './settings.js';
+import { loadSettings, type Settings } from './settings.js';
 
 describe('SettingsModule', () => {
   afterEach(() => {
@@ -9,7 +9,7 @@ describe('SettingsModule', () => {
 
   it('provides the settings it is given without reading process.env', async () => {
     vi.stubEnv('PORT', 'not-a-port');
-    const settings: Settings = { NODE_ENV: 'test', PORT: 1234 };
+    const settings: Settings = loadSettings({ NODE_ENV: 'test' });
 
     const moduleRef = await Test.createTestingModule({
       imports: [SettingsModule.forRoot(settings)],
