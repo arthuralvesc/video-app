@@ -1,8 +1,10 @@
 # Plan #4: Local services
 
-Line 4 of [the MVP plan](0000-plan.md): PostgreSQL with pgvector and AIStor Free for storage, confirmed by the ADR 0002 compatibility test. Completes no criterion. Follows ADR 0000 (Compose, pinned tags), 0001 (pgvector pinned to Neon's version) and 0002 (AIStor, checksums only when required, `ETag` exposed).
+Lines 4a and 4b of [the MVP plan](0000-plan.md): PostgreSQL with pgvector and AIStor Free for storage, confirmed by the ADR 0002 compatibility test. Completes no criterion. Follows ADR 0000 (Compose, pinned tags), 0001 (pgvector pinned to Neon's version) and 0002 (AIStor, checksums only when required, `ETag` exposed).
 
 ## Tasks (one commit each)
+
+Split in two to stay under 400 lines: **4a** is tasks 3, 4 and the `unit` half of 7, with no services and no CI change; **4b**, branched from 4a, is tasks 1, 2, 5, 6, the `int` half of 7, 8 and 9.
 
 1. **Pin Postgres:** replace `pgvector/pgvector:pg17` with the tag matching Neon's pgvector version (check Neon's extension list, e.g. `0.8.x-pg17`), in `docker-compose.yaml` and CI.
 2. **Bucket and CORS:** a one-shot `aistor-init` Compose service (`mc`) that creates bucket `videos` and sets CORS: origin `http://localhost:3000`, methods `GET PUT`, expose `ETag`. Runs after `aistor` is healthy; idempotent.
@@ -26,7 +28,7 @@ Line 4 of [the MVP plan](0000-plan.md): PostgreSQL with pgvector and AIStor Free
 
 - `npm run check` passes with no services; `npm run test:int` and `npm run test:e2e` pass with services up; all three pass in CI.
 - Compatibility test passes; if AIStor fails, stop and switch to Garage, then SeaweedFS, per ADR 0002.
-- Under 400 changed lines, lockfile excluded (estimate: ~280).
+- Each of 4a and 4b under 400 changed lines, lockfile excluded.
 
 ## Decisions
 
