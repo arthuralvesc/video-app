@@ -17,18 +17,15 @@ jobs:
   gate:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env: { POSTGRES_PASSWORD: test, POSTGRES_DB: videos_test }
-        ports: ["5432:5432"]
-        options: --health-cmd pg_isready --health-interval 5s --health-retries 10
     env:
-      DATABASE_URL: postgres://postgres:test@localhost:5432/videos_test
-      # rename these to match the API's settings once they exist
-      S3_ENDPOINT: http://localhost:9000
+      # The Compose services (docker-compose.yaml), set explicitly.
+      DATABASE_URL: postgres://app:app@localhost:55301/videos
+      S3_ENDPOINT: http://localhost:55307
+      S3_REGION: auto
       S3_ACCESS_KEY_ID: minio
       S3_SECRET_ACCESS_KEY: minio12345
+      S3_BUCKET: videos
+      WEB_ORIGIN: http://localhost:3000
     steps:
       - uses: actions/checkout@v7
         with: { fetch-depth: 0 }      # check-tests compares against main
@@ -38,6 +35,12 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
       - run: npm ci
+      - name: Start local services
+        env: { AISTOR_LICENSE: "${{ secrets.AISTOR_LICENSE }}" }
+        run: |
+          printf '%s' "$AISTOR_LICENSE" > minio.license
+          docker compose up -d --wait
       - run: npm run check
+      - run: npm run test:int
       - run: npm run test:e2e
       - run: bash scripts/check-tests.sh ${{ matrix.project }}
