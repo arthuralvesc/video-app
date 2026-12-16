@@ -18,6 +18,15 @@ export default defineConfig({
           exclude: ['**/*.int.spec.ts'],
         },
       },
+      {
+        extends: true,
+        test: {
+          name: 'int',
+          include: ['test/**/*.int.spec.ts'],
+          globalSetup: ['test/support/require-services.ts'],
+          testTimeout: 30_000,
+        },
+      },
     ],
   },
 });
