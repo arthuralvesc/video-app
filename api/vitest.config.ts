@@ -7,6 +7,17 @@ export default defineConfig({
   test: {
     globals: true,
     root: './',
-    include: ['**/*.spec.ts'],
+    // Settings fall back to the local Compose values in `test`.
+    env: { NODE_ENV: 'test' },
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: 'unit',
+          include: ['src/**/*.spec.ts'],
+          exclude: ['**/*.int.spec.ts'],
+        },
+      },
+    ],
   },
 });
