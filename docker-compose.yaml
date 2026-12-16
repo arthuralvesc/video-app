@@ -32,6 +32,39 @@ services:
       interval: 2s
       retries: 20
 
+  # Bucket and browser CORS rules (ADR 0002). Safe to rerun. It stays up,
+  # healthy once done, because `up --wait` fails on a container that exits.
+  aistor-init:
+    image: quay.io/minio/aistor/mc:RELEASE.2026-09-19T15-24-59Z.hotfix.c82af9c02a50
+    depends_on:
+      aistor:
+        condition: service_healthy
+    init: true
+    entrypoint: ["/bin/sh", "-c"]
+    healthcheck:
+      test: ["CMD", "test", "-f", "/tmp/ready"]
+      interval: 1s
+      retries: 30
+    command:
+      - |
+        set -e
+        rm -f /tmp/ready
+        mc alias set local http://aistor:9000 minio minio12345
+        mc mb --ignore-existing local/videos
+        mc cors set local/videos - <<'XML'
+        <CORSConfiguration>
+          <CORSRule>
+            <AllowedOrigin>http://localhost:3000</AllowedOrigin>
+            <AllowedMethod>GET</AllowedMethod>
+            <AllowedMethod>PUT</AllowedMethod>
+            <AllowedHeader>*</AllowedHeader>
+            <ExposeHeader>ETag</ExposeHeader>
+          </CORSRule>
+        </CORSConfiguration>
+        XML
+        touch /tmp/ready
+        exec sleep infinity
+
 secrets:
   aistor_license:
     file: ./minio.license # not committed; see ADR 0002
