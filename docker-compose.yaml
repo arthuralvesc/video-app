@@ -1,6 +1,6 @@
 services:
   db:
-    image: pgvector/pgvector:pg17
+    image: pgvector/pgvector:0.8.7-pg17-trixie # Neon runs pgvector 0.8.7 (ADR 0001)
     environment:
       POSTGRES_USER: app
       POSTGRES_PASSWORD: app
