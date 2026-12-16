@@ -19,12 +19,31 @@ const production = {
 };
 
 describe('loadSettings', () => {
-  it('applies defaults when variables are missing', () => {
-    expect(loadSettings({})).toEqual({
+  it('applies defaults when variables are missing in development', () => {
+    expect(loadSettings({ NODE_ENV: 'development' })).toEqual({
       NODE_ENV: 'development',
       PORT: 3000,
       ...local,
     });
+  });
+
+  it('requires every storage variable when NODE_ENV is unset', () => {
+    const load = () =>
+      loadSettings({ S3_ENDPOINT: 'https://x.r2.cloudflarestorage.com' });
+    for (const name of [
+      'S3_ACCESS_KEY_ID',
+      'S3_SECRET_ACCESS_KEY',
+      'S3_BUCKET',
+      'WEB_ORIGIN',
+    ]) {
+      expect(load).toThrow(new RegExp(name));
+    }
+  });
+
+  it('defaults NODE_ENV to development once storage is set', () => {
+    const { NODE_ENV, ...storage } = production;
+    expect(NODE_ENV).toBe('production');
+    expect(loadSettings(storage).NODE_ENV).toBe('development');
   });
 
   it.each(['development', 'test'])(
@@ -57,14 +76,16 @@ describe('loadSettings', () => {
   it.each(['S3_ENDPOINT', 'WEB_ORIGIN'])(
     'rejects a %s that is not a URL',
     (name) => {
-      expect(() => loadSettings({ [name]: 'not a url' })).toThrow(
-        new RegExp(name),
-      );
+      expect(() =>
+        loadSettings({ NODE_ENV: 'test', [name]: 'not a url' }),
+      ).toThrow(new RegExp(name));
     },
   );
 
   it.each(['abc', '70000', '0', '3.5'])('rejects PORT=%s', (port) => {
-    expect(() => loadSettings({ PORT: port })).toThrow(/PORT/);
+    expect(() => loadSettings({ NODE_ENV: 'test', PORT: port })).toThrow(
+      /PORT/,
+    );
   });
 
   it('rejects an unknown NODE_ENV', () => {

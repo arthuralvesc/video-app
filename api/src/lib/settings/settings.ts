@@ -25,15 +25,16 @@ const localDefaults: Record<string, string> = {
 };
 
 /**
- * Validates the environment. Outside production, missing storage variables
- * fall back to the local services; in production each one is required.
- * The error names each bad variable, never its value.
+ * Validates the environment. When NODE_ENV is `development` or `test`, missing
+ * storage variables fall back to the local services; otherwise, including when
+ * NODE_ENV is unset, each one is required. The error names each bad variable,
+ * never its value.
  */
 export function loadSettings(
   env: Record<string, string | undefined>,
 ): Settings {
-  const input =
-    env.NODE_ENV === 'production' ? env : withDefaults(env, localDefaults);
+  const local = env.NODE_ENV === 'development' || env.NODE_ENV === 'test';
+  const input = local ? withDefaults(env, localDefaults) : env;
   const result = schema.safeParse(input);
   if (result.success) return result.data;
   const names = [
