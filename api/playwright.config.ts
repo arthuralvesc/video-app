@@ -1,4 +1,5 @@
 import { defineConfig } from '@playwright/test';
+import { testJwtPublicKey } from './test/support/auth.js';
 
 const port = 3100;
 const baseURL = `http://localhost:${port}`;
@@ -13,7 +14,12 @@ export default defineConfig({
   webServer: {
     command: 'npm run build && node dist/app/main',
     url: `${baseURL}/health`,
-    env: { PORT: String(port), NODE_ENV: 'test' },
+    // The test public key, so tests can sign tokens; Clerk is never called.
+    env: {
+      PORT: String(port),
+      NODE_ENV: 'test',
+      CLERK_JWT_KEY: testJwtPublicKey,
+    },
     reuseExistingServer: !process.env.CI,
     timeout: 60_000,
   },
