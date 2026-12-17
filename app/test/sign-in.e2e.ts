@@ -6,14 +6,9 @@ const signInPage = /\/sign-in(\/|\?|$)/;
 async function signIn(page: Page) {
   // Clerk must be loaded on the page; /sign-in is public.
   await page.goto('/sign-in');
-  await clerk.signIn({
-    page,
-    signInParams: {
-      strategy: 'password',
-      identifier: process.env.E2E_CLERK_USER_USERNAME!,
-      password: process.env.E2E_CLERK_USER_PASSWORD!,
-    },
-  });
+  // A sign-in token made with CLERK_SECRET_KEY: a password sign-in from a new
+  // browser stops at Clerk's client trust check and creates no session.
+  await clerk.signIn({ page, emailAddress: process.env.E2E_CLERK_USER_EMAIL! });
 }
 
 test('AC-1: signed out, opening / lands on /sign-in', async ({ page }) => {

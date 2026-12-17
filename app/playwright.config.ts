@@ -7,7 +7,7 @@ const apiUrl = `http://localhost:${apiPort}`;
 const webUrl = `http://localhost:${webPort}`;
 
 // Signs in for real against the Clerk development instance. Needs
-// CLERK_SECRET_KEY, E2E_CLERK_USER_USERNAME and E2E_CLERK_USER_PASSWORD.
+// CLERK_SECRET_KEY and E2E_CLERK_USER_EMAIL.
 export default defineConfig({
   testDir: 'test',
   testMatch: '*.e2e.ts',

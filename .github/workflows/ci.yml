@@ -52,10 +52,9 @@ jobs:
         run: npm run test:e2e -w app
         env:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
-          E2E_CLERK_USER_USERNAME: ${{ secrets.E2E_CLERK_USER_USERNAME }}
-          E2E_CLERK_USER_PASSWORD: ${{ secrets.E2E_CLERK_USER_PASSWORD }}
+          E2E_CLERK_USER_EMAIL: ${{ secrets.E2E_CLERK_USER_EMAIL }}
       # Page snapshots of failed browser tests. Not the traces: they record the
-      # sign-in request with the test user's password, and this repo is public.
+      # sign-in token and session cookies, and this repo is public.
       - name: Upload browser e2e page snapshots
         if: failure()
         uses: actions/upload-artifact@v7

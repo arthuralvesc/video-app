@@ -26,8 +26,8 @@ A production build (`npm run build` from `app/`) fails, naming the variable, whe
 `npm run test:e2e` from `app/` builds and starts the API on 3100 (development JWT key, `WEB_ORIGIN` set to the web app) and the web app on 3200, then signs in with Chromium against the Clerk development instance. Root `npm run test:e2e` runs only the API's e2e.
 
 - Once: `npx playwright install chromium` from `app/`, and the local services running (above).
-- Export `CLERK_SECRET_KEY`, `E2E_CLERK_USER_USERNAME` and `E2E_CLERK_USER_PASSWORD` in the shell. Playwright doesn't read env files. Without them the run fails, naming the missing ones.
-- The test user is created once, by hand, in the development instance (username and password). CI reads the same three values from repository secrets, so pull requests from forks fail this step.
+- Export `CLERK_SECRET_KEY` and `E2E_CLERK_USER_EMAIL` in the shell. Playwright doesn't read env files. Without them the run fails, naming the missing ones.
+- The test user is created once, by hand, in the development instance, with an email address. Tests sign in with a sign-in token made from `CLERK_SECRET_KEY`, not a password: a password sign-in from a new browser stops at Clerk's client trust check. CI reads the same two values from repository secrets, so pull requests from forks fail this step.
 
 ## Sign-in (Clerk)
 
