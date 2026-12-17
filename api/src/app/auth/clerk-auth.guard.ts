@@ -35,7 +35,7 @@ export class ClerkAuthGuard implements CanActivate {
     private readonly reflector: Reflector,
     @Inject(SETTINGS) private readonly settings: Settings,
   ) {
-    this.authorizedParty = new URL(settings.WEB_ORIGIN).origin;
+    this.authorizedParty = settings.WEB_ORIGIN;
   }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {

@@ -12,7 +12,12 @@ const schema = z.object({
   S3_ACCESS_KEY_ID: z.string().min(1),
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_BUCKET: z.string().min(1),
-  WEB_ORIGIN: z.url(),
+  /** Stored as its origin (no path or trailing slash): CORS compares it with
+   * the browser's Origin header exactly, and Clerk's `azp` claim too. Only
+   * http(s): any other scheme has the origin "null", which CORS would allow. */
+  WEB_ORIGIN: z
+    .url({ protocol: /^https?$/ })
+    .transform((value) => new URL(value).origin),
   /** PEM public key of the Clerk instance; one-line values may use `\n`. */
   CLERK_JWT_KEY: z
     .string()
