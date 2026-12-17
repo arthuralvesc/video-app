@@ -29,6 +29,7 @@
     "vitest": "4.1.12"
   },
   "dependencies": {
+    "@clerk/nextjs": "7.15.2",
     "next": "16.5.3",
     "react": "19.3.1",
     "react-dom": "19.3.1",
