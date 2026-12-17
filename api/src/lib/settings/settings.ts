@@ -16,9 +16,12 @@ const schema = z.object({
 
 export type Settings = z.infer<typeof schema>;
 
+/** The Compose Postgres server; the Prisma CLI and the test support use it too. */
+export const localDatabaseUrl = 'postgres://app:app@localhost:55301/videos';
+
 /** The Compose services (docker-compose.yaml), so `npm run dev` needs no env file. */
 const localDefaults: Record<string, string> = {
-  DATABASE_URL: 'postgres://app:app@localhost:55301/videos',
+  DATABASE_URL: localDatabaseUrl,
   S3_ENDPOINT: 'http://localhost:55307',
   S3_ACCESS_KEY_ID: 'minio',
   S3_SECRET_ACCESS_KEY: 'minio12345',

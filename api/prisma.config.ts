@@ -1,12 +1,12 @@
 import { defineConfig } from 'prisma/config';
+import { localDatabaseUrl } from './src/lib/settings/settings.js';
 
-// Same local default as `settings.ts`, so `prisma migrate dev` needs no env
-// file. Production must set DATABASE_URL.
+// Not `loadSettings`: `prisma generate` runs on install, where production has
+// no storage variables. The local default keeps `prisma migrate dev` free of
+// an env file; production must set DATABASE_URL.
 const url =
   process.env.DATABASE_URL ??
-  (process.env.NODE_ENV === 'production'
-    ? undefined
-    : 'postgres://app:app@localhost:55301/videos');
+  (process.env.NODE_ENV === 'production' ? undefined : localDatabaseUrl);
 
 export default defineConfig({
   schema: 'src/db/schema.prisma',
