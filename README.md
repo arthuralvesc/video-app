@@ -7,3 +7,11 @@
 3. `docker compose up -d --wait` from the root.
 4. Once, and after each pull with new migrations: `npm run db:deploy` from `api/`.
 5. `npm run dev` from `api/`.
+
+## Sign-in (Clerk)
+
+The API checks Clerk session tokens offline with the instance's public key, `CLERK_JWT_KEY`, and accepts only tokens issued for `WEB_ORIGIN`. Every route except `GET /health` needs one.
+
+- **Production:** set `CLERK_JWT_KEY` to the production instance's JWT public key (Clerk dashboard, Configure → API keys). Startup fails without it. A one-line value may use `\n` for the line breaks.
+- **Development:** the development instance's public key is the default (`developmentJwtKey` in `api/src/lib/settings/settings.ts`). If that instance is recreated, replace it.
+- **Tests:** sign their own tokens with the key pair in `api/test/support/auth.ts`.
