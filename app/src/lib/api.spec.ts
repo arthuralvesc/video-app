@@ -54,14 +54,18 @@ describe('apiFetch', () => {
     },
   );
 
-  it('AC-1: a 401 response sends the user to sign-in and throws ApiError', async () => {
+  it('AC-1: a 401 with a token present throws ApiError and does not send the user to sign-in (no redirect loop)', async () => {
+    // The user has a Clerk session, so /sign-in would bounce straight back.
     respond(401, { message: 'Unauthorized' });
     const onUnauthorized = vi.fn();
 
-    await expect(
-      apiFetch('/me', getToken, { onUnauthorized }),
-    ).rejects.toMatchObject({ status: 401 });
-    expect(onUnauthorized).toHaveBeenCalledOnce();
+    const error = await apiFetch('/me', getToken, { onUnauthorized }).catch(
+      (caught: unknown) => caught,
+    );
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect((error as ApiError).status).toBe(401);
+    expect(onUnauthorized).not.toHaveBeenCalled();
   });
 
   it('AC-1: without a token it sends the user to sign-in and never calls the API', async () => {

@@ -100,6 +100,19 @@ describe('loadSettings', () => {
     },
   );
 
+  it.each([
+    'app.example.com:443',
+    'file:///tmp/index.html',
+    'javascript:alert(1)',
+  ])(
+    'AC-1: rejects WEB_ORIGIN=%s, which has no http(s) origin and would let CORS allow Origin: null',
+    (value) => {
+      expect(() => loadSettings({ ...production, WEB_ORIGIN: value })).toThrow(
+        /WEB_ORIGIN/,
+      );
+    },
+  );
+
   it.each(['abc', '70000', '0', '3.5'])('rejects PORT=%s', (port) => {
     expect(() => loadSettings({ NODE_ENV: 'test', PORT: port })).toThrow(
       /PORT/,
