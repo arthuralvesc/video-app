@@ -6,3 +6,5 @@ test-results/
 playwright-report/
 .claude/tests-locked
 api/src/db/generated/
+.env*
+!.env.example
