@@ -6,15 +6,27 @@
   "scripts": {
     "dev": "next dev --port 3000",
     "build": "next build",
-    "start": "next start"
+    "start": "next start",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint --type-aware --max-warnings=0 src/ next.config.ts vitest.config.ts",
+    "test": "vitest run --passWithNoTests",
+    "check": "npm run typecheck && npm run lint && npm run test"
   },
   "devDependencies": {
     "@tailwindcss/postcss": "4.3.5",
+    "@testing-library/dom": "10.4.2",
+    "@testing-library/react": "16.3.3",
     "@types/node": "24.19.5",
     "@types/react": "19.3.4",
     "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.1",
+    "jsdom": "31.3.0",
+    "oxlint": "1.98.0",
+    "oxlint-tsgolint": "7.0.2009",
     "tailwindcss": "4.3.5",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "vite": "8.4.3",
+    "vitest": "4.1.12"
   },
   "dependencies": {
     "next": "16.5.3",
