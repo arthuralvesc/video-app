@@ -23,7 +23,10 @@ export default defineConfig({
         test: {
           name: 'int',
           include: ['test/**/*.int.spec.ts'],
-          globalSetup: ['test/support/require-services.ts'],
+          globalSetup: [
+            'test/support/require-services.ts',
+            'test/support/migrate-test-db.ts',
+          ],
           testTimeout: 30_000,
         },
       },

@@ -17,6 +17,7 @@ Any signed-in user can then search inside one video and ask questions, with answ
 - One test: `npm test -- src/lib/settings/settings.spec.ts -t "test name"`
 - A mistyped path still exits 0 (`--passWithNoTests`): confirm the test count in the output.
 - Local services, from the root: `docker compose up -d --wait` (Postgres on 55301, S3 on 55307; needs `minio.license` in the root, see ADR 0002)
+- New migration: `npm run db:migrate -- --name <name>` (`prisma migrate dev`). Apply migrations: `npm run db:deploy` (`prisma migrate deploy`). Integration tests migrate their own `videos_test` database.
 
 ## Structure (target, inside `api/`)
 
