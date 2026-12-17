@@ -2,13 +2,14 @@
   "name": "video-app",
   "private": true,
   "workspaces": [
-    "api"
+    "api",
+    "app"
   ],
   "engines": {
     "node": "22.x"
   },
   "scripts": {
-    "check": "npm run check -w api",
+    "check": "npm run check -w api && npm run check -w app",
     "test:e2e": "npm run test:e2e -w api",
     "test:int": "npm run test:int -w api"
   }

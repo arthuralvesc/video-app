@@ -23,10 +23,10 @@ const production = {
 };
 
 describe('loadSettings', () => {
-  it('applies defaults when variables are missing in development', () => {
+  it('AC-1: applies defaults (API on 4000, web on 3000) when variables are missing in development', () => {
     expect(loadSettings({ NODE_ENV: 'development' })).toEqual({
       NODE_ENV: 'development',
-      PORT: 3000,
+      PORT: 4000,
       ...local,
       CLERK_JWT_KEY: developmentJwtKey,
     });

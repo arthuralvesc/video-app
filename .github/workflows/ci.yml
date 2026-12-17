@@ -44,4 +44,5 @@ jobs:
       - run: npm run test:int
       # playwright.config.ts gives the server the test CLERK_JWT_KEY; Clerk is never called.
       - run: npm run test:e2e
-      - run: bash scripts/check-tests.sh ${{ matrix.project }}
+      - run: bash scripts/check-tests.sh api
+      - run: bash scripts/check-tests.sh app
