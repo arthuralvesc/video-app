@@ -69,9 +69,16 @@ export function signTestToken(claims: TestTokenClaims = {}): string {
     ...(azp === null ? {} : { azp }),
     ...rest,
   };
+  // `cat` marks a Clerk session token; @clerk/backend refuses any other kind.
+  const header = {
+    alg: 'RS256',
+    typ: 'JWT',
+    kid: 'test',
+    cat: 'cl_B7d4PD111AAA',
+  };
   const encode = (part: object) =>
     Buffer.from(JSON.stringify(part)).toString('base64url');
-  const body = `${encode({ alg: 'RS256', typ: 'JWT', kid: 'test' })}.${encode(payload)}`;
+  const body = `${encode(header)}.${encode(payload)}`;
   const signature = createSign('RSA-SHA256')
     .update(body)
     .sign(key, 'base64url');
