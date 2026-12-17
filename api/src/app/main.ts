@@ -14,7 +14,7 @@ const app = await NestFactory.create(AppModule.forRoot(settings));
 // Only the web app may call the API from a browser. An array makes `cors`
 // answer other origins with no allow header (a string would allow everyone).
 app.enableCors({
-  origin: [settings.WEB_ORIGIN],
+  origin: [new URL(settings.WEB_ORIGIN).origin],
   allowedHeaders: ['Authorization', 'Content-Type'],
 });
 app.enableShutdownHooks();
