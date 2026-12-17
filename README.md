@@ -21,6 +21,14 @@ A production build (`npm run build` from `app/`) fails, naming the variable, whe
 
 `npm test` in `app/` passes with no tests (`--passWithNoTests`), so a mistyped path exits 0: check the test count.
 
+## Browser e2e
+
+`npm run test:e2e` from `app/` builds and starts the API on 3100 (development JWT key, `WEB_ORIGIN` set to the web app) and the web app on 3200, then signs in with Chromium against the Clerk development instance. Root `npm run test:e2e` runs only the API's e2e.
+
+- Once: `npx playwright install chromium` from `app/`, and the local services running (above).
+- Export `CLERK_SECRET_KEY`, `E2E_CLERK_USER_USERNAME` and `E2E_CLERK_USER_PASSWORD` in the shell. Playwright doesn't read env files. Without them the run fails, naming the missing ones.
+- The test user is created once, by hand, in the development instance (username and password). CI reads the same three values from repository secrets, so pull requests from forks fail this step.
+
 ## Sign-in (Clerk)
 
 The API checks Clerk session tokens offline with the instance's public key, `CLERK_JWT_KEY`, and accepts only tokens issued for `WEB_ORIGIN`. Every route except `GET /health` needs one. CORS allows only `WEB_ORIGIN`.

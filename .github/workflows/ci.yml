@@ -44,5 +44,15 @@ jobs:
       - run: npm run test:int
       # playwright.config.ts gives the server the test CLERK_JWT_KEY; Clerk is never called.
       - run: npm run test:e2e
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: app
+      # Signs in for real against the Clerk development instance; fails without the secrets.
+      - name: Browser e2e
+        run: npm run test:e2e -w app
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          E2E_CLERK_USER_USERNAME: ${{ secrets.E2E_CLERK_USER_USERNAME }}
+          E2E_CLERK_USER_PASSWORD: ${{ secrets.E2E_CLERK_USER_PASSWORD }}
       - run: bash scripts/check-tests.sh api
       - run: bash scripts/check-tests.sh app
