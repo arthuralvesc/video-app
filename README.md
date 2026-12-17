@@ -14,7 +14,7 @@
 | Variable | Default in development and test | Notes |
 |---|---|---|
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | Required in production. |
-| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | the development instance's key (`developmentPublishableKey` in `app/src/lib/settings.ts`) | Public. Required in production. |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | the development instance's key (`app/src/lib/clerk-development-key.ts`) | Public. Required in production. |
 | `CLERK_SECRET_KEY` | none | Secret. Keep it in `app/.env.local` (ignored by git) and in CI secrets; never commit it. |
 
 A production build (`npm run build` from `app/`) fails, naming the variable, when a required one is missing.
