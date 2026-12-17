@@ -1,8 +1,7 @@
 import { z } from 'zod';
+import { developmentPublishableKey } from './clerk-development-key';
 
-/** The Clerk development instance's publishable key: public, it only names the instance. */
-export const developmentPublishableKey =
-  'pk_test_YmVsb3ZlZC1hbmNob3Z5LTk0NjcuY2xlcmsuYWNjb3VudHMuZGV2JA';
+export { developmentPublishableKey };
 
 const schema = z.object({
   NEXT_PUBLIC_API_URL: z.url({ protocol: /^https?$/ }),

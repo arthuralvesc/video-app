@@ -44,5 +44,23 @@ jobs:
       - run: npm run test:int
       # playwright.config.ts gives the server the test CLERK_JWT_KEY; Clerk is never called.
       - run: npm run test:e2e
+      - name: Install Chromium
+        run: npx playwright install --with-deps chromium
+        working-directory: app
+      # Signs in for real against the Clerk development instance; fails without the secrets.
+      - name: Browser e2e
+        run: npm run test:e2e -w app
+        env:
+          CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
+          E2E_CLERK_USER_EMAIL: ${{ secrets.E2E_CLERK_USER_EMAIL }}
+      # Page snapshots of failed browser tests. Not the traces: they record the
+      # sign-in token and session cookies, and this repo is public.
+      - name: Upload browser e2e page snapshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-e2e-snapshots
+          path: app/test-results/**/error-context.md
+          retention-days: 7
       - run: bash scripts/check-tests.sh api
       - run: bash scripts/check-tests.sh app

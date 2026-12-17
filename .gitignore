@@ -10,3 +10,5 @@ api/src/db/generated/
 !.env.example
 .next/
 next-env.d.ts
+app/AGENTS.md
+

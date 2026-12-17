@@ -8,11 +8,14 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "lint": "oxlint --type-aware --max-warnings=0 src/ next.config.ts vitest.config.ts",
+    "lint": "oxlint --type-aware --max-warnings=0 src/ test/ next.config.ts vitest.config.ts playwright.config.ts",
     "test": "vitest run --passWithNoTests",
-    "check": "npm run typecheck && npm run lint && npm run test"
+    "check": "npm run typecheck && npm run lint && npm run test",
+    "test:e2e": "playwright test"
   },
   "devDependencies": {
+    "@clerk/testing": "2.3.21",
+    "@playwright/test": "1.66.0",
     "@tailwindcss/postcss": "4.3.5",
     "@testing-library/dom": "10.4.2",
     "@testing-library/react": "16.3.3",
