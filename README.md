@@ -23,7 +23,7 @@ A production build (`npm run build` from `app/`) fails, naming the variable, whe
 
 ## Sign-in (Clerk)
 
-The API checks Clerk session tokens offline with the instance's public key, `CLERK_JWT_KEY`, and accepts only tokens issued for `WEB_ORIGIN`. Every route except `GET /health` needs one.
+The API checks Clerk session tokens offline with the instance's public key, `CLERK_JWT_KEY`, and accepts only tokens issued for `WEB_ORIGIN`. Every route except `GET /health` needs one. CORS allows only `WEB_ORIGIN`.
 
 - **Production:** set `CLERK_JWT_KEY` to the production instance's JWT public key (Clerk dashboard, Configure → API keys). Startup fails without it. A one-line value may use `\n` for the line breaks.
 - **Development:** the development instance's public key is the default (`developmentJwtKey` in `api/src/lib/settings/settings.ts`). If that instance is recreated, replace it.
