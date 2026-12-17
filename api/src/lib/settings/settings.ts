@@ -1,3 +1,4 @@
+import { createPublicKey } from 'node:crypto';
 import { z } from 'zod';
 
 const schema = z.object({
@@ -12,14 +13,34 @@ const schema = z.object({
   S3_SECRET_ACCESS_KEY: z.string().min(1),
   S3_BUCKET: z.string().min(1),
   WEB_ORIGIN: z.url(),
+  /** PEM public key of the Clerk instance; one-line values may use `\n`. */
+  CLERK_JWT_KEY: z
+    .string()
+    .transform((value) => value.replaceAll('\\n', '\n'))
+    .refine(isPublicKey),
 });
+
+/** The Clerk development instance's public key: it checks tokens, cannot sign them. */
+export const developmentJwtKey = `-----BEGIN PUBLIC KEY-----
+MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEAx8wQ/+06G3oFTkS03aeh
+qEJF3guPFGa70NGioS+W8+b2W7H989kk2MDHiSWVq5H/NYCWkwU/Ab9wZr6HUmcm
+0XY2G/RngOkMNd4wWYxdca4GNgaK9Gz1gE8FCkcIYwRdJgoVbkv9KqBpQX8B8Umi
+hgwEX+Mw9dzXg8hvVPm3m1mYZDtyCbMDp7kv+ynZgKZTibFbmH5ORd+IdUbyRDAO
+RJjzHg0ixs722AtAPqqrdACTlbGTsGZVwborVDfk1Kyrxv1HrdHXQT4Ln2tYk3cx
+VZqUsbllyHFhww21O0E2nnVUBCNlEKWQOa/oZ8hZt4G66UHqDQvFUYwsDNE5HpD/
+Vs68HkjpQ1lV4QSIDwZ8CGTP0mE/MXrq1ciEtk31uoEsn9OBiFfnRpbwHOs1MLVd
+n1KsadKukbk77GFAq1Pz6/uwxEyI31CiWwcj/foVebc6JQkjrqQ4ZyohpeQlr6UI
+thxU/IaW7Rdy+kiM9d/EEMC6uZeSnrmEIw9Dem0c/V0ZAgMBAAE=
+-----END PUBLIC KEY-----
+`;
 
 export type Settings = z.infer<typeof schema>;
 
 /** The Compose Postgres server; the Prisma CLI and the test support use it too. */
 export const localDatabaseUrl = 'postgres://app:app@localhost:55301/videos';
 
-/** The Compose services (docker-compose.yaml), so `npm run dev` needs no env file. */
+/** The Compose services (docker-compose.yaml) and the Clerk development
+ * instance, so `npm run dev` needs no env file. */
 const localDefaults: Record<string, string> = {
   DATABASE_URL: localDatabaseUrl,
   S3_ENDPOINT: 'http://localhost:55307',
@@ -27,13 +48,15 @@ const localDefaults: Record<string, string> = {
   S3_SECRET_ACCESS_KEY: 'minio12345',
   S3_BUCKET: 'videos',
   WEB_ORIGIN: 'http://localhost:3000',
+  CLERK_JWT_KEY: developmentJwtKey,
 };
 
 /**
  * Validates the environment. When NODE_ENV is `development` or `test`, missing
  * database and storage variables fall back to the local services; otherwise,
- * including when NODE_ENV is unset, each one is required. The error names each bad variable,
- * never its value.
+ * including when NODE_ENV is unset, each one is required. Locally, CLERK_JWT_KEY falls
+ * back to the Clerk development key. The error names each bad variable, never
+ * its value.
  */
 export function loadSettings(
   env: Record<string, string | undefined>,
@@ -57,4 +80,16 @@ function withDefaults(
     merged[name] ??= value;
   }
   return merged;
+}
+
+function isPublicKey(value: string): boolean {
+  try {
+    // createPublicKey also accepts a private key, so check the PEM label.
+    return (
+      value.trim().startsWith('-----BEGIN PUBLIC KEY-----') &&
+      createPublicKey(value).type === 'public'
+    );
+  } catch {
+    return false;
+  }
 }

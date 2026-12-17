@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-test('GET /health answers without an Authorization header', async ({
+test('AC-1: GET /health answers without an Authorization header', async ({
   request,
 }) => {
   const response = await request.get('/health');
@@ -8,7 +8,9 @@ test('GET /health answers without an Authorization header', async ({
   expect(await response.json()).toEqual({ status: 'ok' });
 });
 
-test('an unknown route returns 404', async ({ request }) => {
+test('AC-1: an unknown route is 404, not 401, without a token', async ({
+  request,
+}) => {
   const response = await request.get('/no-such-route');
   expect(response.status()).toBe(404);
 });
