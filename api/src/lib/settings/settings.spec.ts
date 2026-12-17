@@ -1,4 +1,5 @@
-import { loadSettings } from './settings.js';
+import { testJwtPublicKey } from '../../../test/support/auth.js';
+import { developmentJwtKey, loadSettings } from './settings.js';
 
 const local = {
   DATABASE_URL: 'postgres://app:app@localhost:55301/videos',
@@ -18,6 +19,7 @@ const production = {
   S3_SECRET_ACCESS_KEY: 'super-secret-value',
   S3_BUCKET: 'videos-prod',
   WEB_ORIGIN: 'https://app.example.com',
+  CLERK_JWT_KEY: testJwtPublicKey,
 };
 
 describe('loadSettings', () => {
@@ -26,6 +28,7 @@ describe('loadSettings', () => {
       NODE_ENV: 'development',
       PORT: 3000,
       ...local,
+      CLERK_JWT_KEY: developmentJwtKey,
     });
   });
 
@@ -38,6 +41,7 @@ describe('loadSettings', () => {
       'S3_SECRET_ACCESS_KEY',
       'S3_BUCKET',
       'WEB_ORIGIN',
+      'CLERK_JWT_KEY',
     ]) {
       expect(load).toThrow(new RegExp(name));
     }
@@ -52,7 +56,8 @@ describe('loadSettings', () => {
   it.each(['development', 'test'])(
     'defaults the database and storage to the local Compose values in %s',
     (env) => {
-      expect(loadSettings({ NODE_ENV: env })).toMatchObject(local);
+      const settings = { NODE_ENV: env, CLERK_JWT_KEY: testJwtPublicKey };
+      expect(loadSettings(settings)).toMatchObject(local);
     },
   );
 
@@ -71,6 +76,7 @@ describe('loadSettings', () => {
     'S3_SECRET_ACCESS_KEY',
     'S3_BUCKET',
     'WEB_ORIGIN',
+    'CLERK_JWT_KEY',
   ])('rejects a missing %s in production', (name) => {
     expect(() => loadSettings({ ...production, [name]: undefined })).toThrow(
       new RegExp(name),
@@ -124,5 +130,31 @@ describe('loadSettings', () => {
     }
     expect(message).toMatch(/DATABASE_URL/);
     expect(message).not.toMatch(/db-password/);
+  });
+
+  it('AC-1: uses the Clerk development key by default only in development', () => {
+    expect(loadSettings({ NODE_ENV: 'development' }).CLERK_JWT_KEY).toBe(
+      developmentJwtKey,
+    );
+    expect(() => loadSettings({ NODE_ENV: 'test' })).toThrow(/CLERK_JWT_KEY/);
+  });
+
+  it('AC-1: turns \\n escapes in CLERK_JWT_KEY back into line breaks', () => {
+    const oneLine = testJwtPublicKey.replaceAll('\n', '\\n');
+    expect(oneLine).not.toContain('\n');
+    expect(loadSettings({ ...production, CLERK_JWT_KEY: oneLine })).toEqual(
+      expect.objectContaining({ CLERK_JWT_KEY: testJwtPublicKey }),
+    );
+  });
+
+  it('AC-1: rejects a CLERK_JWT_KEY that is not a public key without showing it', () => {
+    let message = '';
+    try {
+      loadSettings({ ...production, CLERK_JWT_KEY: 'sk_test_secret-value' });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/CLERK_JWT_KEY/);
+    expect(message).not.toMatch(/secret-value/);
   });
 });
