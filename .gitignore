@@ -8,3 +8,5 @@ playwright-report/
 api/src/db/generated/
 .env*
 !.env.example
+.next/
+next-env.d.ts

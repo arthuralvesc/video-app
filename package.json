@@ -2,7 +2,8 @@
   "name": "video-app",
   "private": true,
   "workspaces": [
-    "api"
+    "api",
+    "app"
   ],
   "engines": {
     "node": "22.x"
