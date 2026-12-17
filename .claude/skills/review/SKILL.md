@@ -14,5 +14,6 @@ Run `git diff main...HEAD`. For each file, look for:
 - user input used without validation (request bodies, route params, title and
   description limits from AC-5, upload sizes)
 - a deviation from an ADR in docs/adr/
+- swallowed errors that aren't logged with a structured log (video, stage, attempt)
 Reply with a list: file:line, problem, severity (blocker/nit).
 Don't edit anything.
