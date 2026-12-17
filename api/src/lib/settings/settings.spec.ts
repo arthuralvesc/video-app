@@ -56,8 +56,7 @@ describe('loadSettings', () => {
   it.each(['development', 'test'])(
     'defaults the database and storage to the local Compose values in %s',
     (env) => {
-      const settings = { NODE_ENV: env, CLERK_JWT_KEY: testJwtPublicKey };
-      expect(loadSettings(settings)).toMatchObject(local);
+      expect(loadSettings({ NODE_ENV: env })).toMatchObject(local);
     },
   );
 
@@ -132,12 +131,14 @@ describe('loadSettings', () => {
     expect(message).not.toMatch(/db-password/);
   });
 
-  it('AC-1: uses the Clerk development key by default only in development', () => {
-    expect(loadSettings({ NODE_ENV: 'development' }).CLERK_JWT_KEY).toBe(
-      developmentJwtKey,
-    );
-    expect(() => loadSettings({ NODE_ENV: 'test' })).toThrow(/CLERK_JWT_KEY/);
-  });
+  it.each(['development', 'test'])(
+    'AC-1: uses the Clerk development key by default in %s',
+    (env) => {
+      expect(loadSettings({ NODE_ENV: env }).CLERK_JWT_KEY).toBe(
+        developmentJwtKey,
+      );
+    },
+  );
 
   it('AC-1: turns \\n escapes in CLERK_JWT_KEY back into line breaks', () => {
     const oneLine = testJwtPublicKey.replaceAll('\n', '\\n');
