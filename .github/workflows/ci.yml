@@ -54,5 +54,14 @@ jobs:
           CLERK_SECRET_KEY: ${{ secrets.CLERK_SECRET_KEY }}
           E2E_CLERK_USER_USERNAME: ${{ secrets.E2E_CLERK_USER_USERNAME }}
           E2E_CLERK_USER_PASSWORD: ${{ secrets.E2E_CLERK_USER_PASSWORD }}
+      # Page snapshots of failed browser tests. Not the traces: they record the
+      # sign-in request with the test user's password, and this repo is public.
+      - name: Upload browser e2e page snapshots
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-e2e-snapshots
+          path: app/test-results/**/error-context.md
+          retention-days: 7
       - run: bash scripts/check-tests.sh api
       - run: bash scripts/check-tests.sh app
