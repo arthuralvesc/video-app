@@ -9,7 +9,6 @@ export const prisma = new PrismaClient({
 
 /** Empties every app table; call it in `beforeEach`. */
 export async function truncateAll(): Promise<void> {
-export async function truncateAll(): Promise<void> {
   await prisma.$executeRaw`
     DO $$
     DECLARE names text;
@@ -19,5 +18,4 @@ export async function truncateAll(): Promise<void> {
       WHERE schemaname = 'public' AND tablename <> '_prisma_migrations';
       IF names IS NOT NULL THEN EXECUTE 'TRUNCATE ' || names || ' CASCADE'; END IF;
     END $$`;
-}
 }
