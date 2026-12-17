@@ -12,7 +12,11 @@ export type GetToken = () => Promise<string | null>;
 
 export type ApiFetchOptions = {
   init?: RequestInit;
-  /** Called on a 401 or a missing token; by default opens the sign-in page. */
+  /**
+   * Called only when there is no token; by default opens the sign-in page.
+   * A 401 with a token just throws: the user has a session, so /sign-in would
+   * bounce back here and loop.
+   */
   onUnauthorized?: () => void;
 };
 
@@ -40,7 +44,6 @@ export async function apiFetch<T>(
     ...init,
     headers,
   });
-  if (response.status === 401) onUnauthorized();
   if (!response.ok) throw new ApiError(response.status);
   return (await response.json()) as T;
 }
