@@ -1,14 +1,12 @@
 import { clerkMiddleware } from '@clerk/nextjs/server';
+import { isPublicPath } from './lib/public-path';
 import { settings } from './lib/settings';
-
-// Clerk's own pages; createRouteMatcher is deprecated in @clerk/nextjs 7.
-const publicPath = /^\/sign-(in|up)(\/|$)/;
 
 // Every page needs a signed-in user except Clerk's own. This only hides pages:
 // the API makes every permission decision (ADR 0008).
 export default clerkMiddleware(
   async (auth, request) => {
-    if (!publicPath.test(request.nextUrl.pathname)) await auth.protect();
+    if (!isPublicPath(request.nextUrl.pathname)) await auth.protect();
   },
   {
     publishableKey: settings.clerkPublishableKey,
