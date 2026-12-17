@@ -91,6 +91,15 @@ describe('loadSettings', () => {
     },
   );
 
+  it.each(['https://app.example.com/', 'https://app.example.com/app/'])(
+    'AC-1: reduces WEB_ORIGIN=%s to its origin, the form CORS matches against the browser Origin',
+    (value) => {
+      expect(
+        loadSettings({ ...production, WEB_ORIGIN: value }).WEB_ORIGIN,
+      ).toBe('https://app.example.com');
+    },
+  );
+
   it.each(['abc', '70000', '0', '3.5'])('rejects PORT=%s', (port) => {
     expect(() => loadSettings({ NODE_ENV: 'test', PORT: port })).toThrow(
       /PORT/,
