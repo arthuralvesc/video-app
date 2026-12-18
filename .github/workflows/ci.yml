@@ -104,3 +104,5 @@ jobs:
             sleep 1
           done
           docker logs api; exit 1
+      # The same check that runs against the deployed API (docs/deploy.md).
+      - run: bash scripts/smoke.sh http://localhost:3200 http://localhost:3000
