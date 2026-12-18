@@ -30,19 +30,27 @@ describe('upload rules', () => {
     expect(partCount(PART_SIZE + 1)).toBe(2);
   });
 
-  it.each(['video/mp4', 'video/quicktime', ''])(
-    'UP-1: accepts the declared type %j',
-    (contentType) => {
-      expect(parse({ contentType }).success).toBe(true);
-    },
-  );
+  it.each([
+    'video/mp4',
+    'video/quicktime',
+    'video/x-matroska',
+    'video/3gpp2',
+    '',
+  ])('UP-1: accepts the declared type %j', (contentType) => {
+    expect(parse({ contentType }).success).toBe(true);
+  });
 
-  it.each(['image/png', 'application/octet-stream'])(
-    'UP-1: rejects the declared type %s',
-    (contentType) => {
-      expect(parse({ contentType }).success).toBe(false);
-    },
-  );
+  it.each([
+    'image/png',
+    'application/octet-stream',
+    'video/mp4\n',
+    'video/€',
+    'video/',
+    'video/mp4; codecs=avc1',
+    `video/${'a'.repeat(95)}`,
+  ])('UP-1: rejects the declared type %j', (contentType) => {
+    expect(parse({ contentType }).success).toBe(false);
+  });
 
   it.each([
     ['empty', ''],
