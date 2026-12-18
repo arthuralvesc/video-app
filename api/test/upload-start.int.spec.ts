@@ -2,7 +2,7 @@ import {
   AbortMultipartUploadCommand,
   ListPartsCommand,
 } from '@aws-sdk/client-s3';
-import type { INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import type { MockInstance } from 'vitest';
 import { AppModule } from '../src/app/app.module.js';
@@ -171,6 +171,36 @@ describe('POST /videos (plan #9)', () => {
     await expect(
       s3.send(new ListPartsCommand({ Bucket, Key, UploadId })),
     ).rejects.toMatchObject({ name: 'NoSuchUpload' });
+  });
+
+  it('UP-1: logs an abort that fails after a failed insert, without the title', async () => {
+    vi.spyOn(app.get(PrismaService).video, 'create').mockRejectedValue(
+      new Error('insert failed'),
+    );
+    vi.spyOn(app.get(StorageService), 'abortMultipartUpload').mockRejectedValue(
+      new Error('abort failed'),
+    );
+    const warn = vi
+      .spyOn(Logger.prototype, 'warn')
+      .mockImplementation(() => undefined);
+    const title = 'Secret title';
+
+    const response = await startUpload({
+      title,
+      sizeBytes: 1_000,
+      contentType: 'video/mp4',
+    });
+
+    expect(response.status).toBe(500);
+    const [Key] = opened.mock.calls[0]!;
+    const videoId = Key.split('/')[1];
+    expect(warn).toHaveBeenCalledWith({
+      event: 'upload.abort_failed',
+      videoId,
+      stage: 'upload',
+      error: 'Error',
+    });
+    expect(JSON.stringify(warn.mock.calls)).not.toContain(title);
   });
 
   it('UP-1: needs sign-in', async () => {
