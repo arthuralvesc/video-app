@@ -46,6 +46,8 @@ model Video {
   durationMs  Int?
   sizeBytes   BigInt
   sourceKey   String
+  /// Open multipart upload; cleared on completion (#10).
+  uploadId    String?
   playbackKey String?
   audioKey    String?
   createdAt   DateTime     @default(now())
