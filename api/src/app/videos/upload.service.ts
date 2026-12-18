@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service.js';
 import { StorageService } from '../../lib/storage/storage.service.js';
 import {
@@ -18,6 +18,8 @@ export interface StartedUpload {
 /** Opens a multipart upload for a new video (ADR 0002). */
 @Injectable()
 export class UploadService {
+  private readonly logger = new Logger(UploadService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
@@ -44,7 +46,18 @@ export class UploadService {
       });
     } catch (error) {
       // Leave nothing open in storage; the original error still wins.
-      await this.storage.abortMultipartUpload(key, uploadId).catch(() => {});
+      // No row points at this upload, so a failed abort is only found here.
+      await this.storage
+        .abortMultipartUpload(key, uploadId)
+        .catch((abortError: unknown) => {
+          this.logger.warn({
+            event: 'upload.abort_failed',
+            videoId: id,
+            stage: 'upload',
+            error:
+              abortError instanceof Error ? abortError.name : typeof abortError,
+          });
+        });
       throw error;
     }
 
