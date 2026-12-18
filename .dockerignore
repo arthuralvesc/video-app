@@ -1,0 +1,15 @@
+# Only what the API image needs; no secret may enter it (plan #8).
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/test-results
+**/playwright-report
+.git
+.github
+.claude
+docs
+app/
+api/test
+api/src/db/generated
+*.license
+**/.env*
