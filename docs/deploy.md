@@ -1,0 +1,67 @@
+# Deployment
+
+The API runs on Railway from the root `Dockerfile`; the web runs on Vercel from `app/`; Postgres is Neon and storage is Cloudflare R2. All of them are in **US East**, with no custom domain. Sign-in uses the **Clerk development instance** (`beloved-anchovy-9467`) for now ([plan #8](plans/0008-first-deployment.md)).
+
+Railway and Vercel are configured in their dashboards, not in files: Railway's `railway.json` is closed to new services and stops being read on 2027-01-01. This page records every setting. Production values live only in Railway, Vercel and the password manager, never in GitHub.
+
+## Variables
+
+| Variable | Service | Value comes from |
+|---|---|---|
+| `NODE_ENV` | Railway | `production` (the image sets it too) |
+| `DATABASE_URL` | Railway | Neon → Connect, **connection pooling off**: the direct string (no `-pooler` in the host, `sslmode=require`). Migrations and pg-boss don't work through PgBouncer. |
+| `S3_ENDPOINT` | Railway | `https://<account-id>.r2.cloudflarestorage.com` |
+| `S3_REGION` | Railway | `auto` |
+| `S3_BUCKET` | Railway | `videos` |
+| `S3_ACCESS_KEY_ID`, `S3_SECRET_ACCESS_KEY` | Railway, sealed | R2 → Manage API tokens: **Object Read & Write** on bucket `videos` only, no expiry (shown once) |
+| `CLERK_JWT_KEY` | Railway | The development instance's PEM, `developmentJwtKey` in `api/src/lib/settings/settings.ts`. Production has no default. |
+| `WEB_ORIGIN` | Railway | `https://<name>.vercel.app`, exact, no trailing slash: CORS and Clerk's `azp` check compare it exactly |
+| `PORT` | Railway | Not set: Railway injects it |
+| `NEXT_PUBLIC_API_URL` | Vercel (Production, Preview) | The Railway domain, `https://api-production-xxxx.up.railway.app` |
+| `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY` | Vercel (Production, Preview) | Clerk development `pk_test_…`; production builds get no default |
+| `CLERK_SECRET_KEY` | Vercel (Production, Preview), Sensitive | Clerk development `sk_test_…` |
+
+## Setup, in order
+
+**1. Neon.** Postgres 17, AWS **US East 1 (N. Virginia)**, database `videos`. Restore window: the shortest acceptable (ADR 0001). Scale-to-zero may stay on until the worker (#13). pgvector needs nothing: the first migration runs `CREATE EXTENSION vector`.
+
+**2. R2.** Bucket `videos`, location Automatic with hint **ENAM**, Standard class, public access off (no r2.dev URL, no custom domain). Keep the default rule aborting incomplete multipart uploads after 7 days. Create the API token above. CORS waits for step 5.
+
+**3. Railway (`api` service).**
+- Deploy from GitHub repo, root directory empty (`/`), no config file.
+- Source: branch `main`, **Wait for CI** on. Watch Paths, one per line: `/api/**`, `/Dockerfile`, `/.dockerignore`, `/package.json`, `/package-lock.json`.
+- Build: builder **Dockerfile**, path `Dockerfile`.
+- Deploy: region **US East (Virginia)**, 1 replica, **Pre-deploy command** `npm run db:deploy -w api` (`prisma migrate deploy`; a failure stops the deploy), **Healthcheck path** `/health`, restart **On failure**, serverless **off**.
+- Networking → Generate Domain. Then the variables above, except `WEB_ORIGIN`.
+
+**4. Vercel.** Import the repo, project `video-app` (this fixes `https://<name>.vercel.app`). Framework Next.js, root directory **`app`**, "Include files outside the root directory" **on** (root lockfile), default install and build commands, Node **22.x**, function region **Washington, D.C. (iad1)**. Ignored build step: skip when neither `app/` nor `package-lock.json` changed. Preview deployments get other addresses, which `WEB_ORIGIN` refuses: their pages load but API calls fail (accepted for now).
+
+**5. Close the loop.**
+- Railway: set `WEB_ORIGIN`, redeploy.
+- R2 bucket → Settings → CORS policy:
+
+```json
+[
+  {
+    "AllowedOrigins": ["https://<name>.vercel.app"],
+    "AllowedMethods": ["PUT", "GET", "HEAD"],
+    "AllowedHeaders": ["*"],
+    "ExposeHeaders": ["ETag"],
+    "MaxAgeSeconds": 3600
+  }
+]
+```
+
+## Checking a deploy
+
+```bash
+bash scripts/smoke.sh https://api-production-xxxx.up.railway.app https://<name>.vercel.app
+```
+
+It checks `/health` is 200, `/me` without a token is 401, and the CORS preflight allows the web origin and refuses another. CI runs the same script against the image it builds.
+
+By hand, once: sign in on the web as the e2e test user, see "No videos yet" (`/me` returned 200), and check that a presigned PUT from the web origin to R2 returns `ETag`, then delete the object.
+
+## Moving to a Clerk production instance
+
+Needs a domain you own. It changes only `CLERK_JWT_KEY`, `NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY`, `CLERK_SECRET_KEY` and `WEB_ORIGIN`.
