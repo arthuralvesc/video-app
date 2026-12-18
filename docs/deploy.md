@@ -8,7 +8,7 @@ Railway and Vercel are configured in their dashboards, not in files: Railway's `
 
 | Variable | Service | Value comes from |
 |---|---|---|
-| `NODE_ENV` | Railway | `production` (the image sets it too) |
+| `NODE_ENV` | Railway | `production` |
 | `DATABASE_URL` | Railway | Neon → Connect, **connection pooling off**: the direct string (no `-pooler` in the host, `sslmode=require`). Migrations and pg-boss don't work through PgBouncer. |
 | `S3_ENDPOINT` | Railway | `https://<account-id>.r2.cloudflarestorage.com` |
 | `S3_REGION` | Railway | `auto` |

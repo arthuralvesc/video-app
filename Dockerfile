@@ -13,7 +13,6 @@ FROM node:22-bookworm-slim
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg \
   && rm -rf /var/lib/apt/lists/*
-ENV NODE_ENV=production
 WORKDIR /app
 # `prisma migrate deploy` (the pre-deploy command) reads prisma.config.ts,
 # which reads the settings module; postinstall needs the schema.
