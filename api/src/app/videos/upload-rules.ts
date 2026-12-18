@@ -10,13 +10,16 @@ export const PART_SIZE = 32 * 1024 * 1024;
 export const PART_URL_TTL_SECONDS = 24 * 60 * 60;
 
 /** The body of `POST /videos`. The declared type is only a first filter:
- * browsers send `''` for MKV and others, and ffprobe decides later (UP-4). */
+ * browsers send `''` for MKV and others, and ffprobe decides later (UP-4).
+ * It becomes the S3 `Content-Type` header, so only a bare `video/subtype`
+ * passes: Node throws on control or non-Latin-1 characters in headers. */
 export const startUploadSchema = z.object({
   title: z.string().trim().min(1).max(100),
   sizeBytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES),
   contentType: z
     .string()
-    .refine((type) => type === '' || type.startsWith('video/')),
+    .max(100)
+    .regex(/^(video\/[\w.+-]+)?$/),
 });
 
 export type StartUpload = z.infer<typeof startUploadSchema>;
