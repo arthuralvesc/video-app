@@ -28,6 +28,8 @@ export default defineConfig({
             'test/support/migrate-test-db.ts',
           ],
           testTimeout: 30_000,
+          // Files share videos_test and truncate it, so they run one at a time.
+          fileParallelism: false,
         },
       },
     ],

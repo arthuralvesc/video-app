@@ -52,7 +52,9 @@ describe('routes', () => {
   it('AC-1: every route but GET /health needs sign-in', async () => {
     const found = await routes();
 
-    expect(found.map(({ route }) => route)).toContain('GET /me');
+    expect(found.map(({ route }) => route)).toEqual(
+      expect.arrayContaining(['GET /me', 'POST /videos']),
+    );
     expect(
       found.filter(({ isPublic }) => isPublic).map(({ route }) => route),
     ).toEqual(['GET /health']);
