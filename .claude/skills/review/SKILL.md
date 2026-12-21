@@ -11,7 +11,7 @@ Run `git diff main...HEAD`. Compare the diff against `$ARGUMENTS` (if provided),
 
 For every changed file, check for:
 - **Missing tests:** A `T` criterion from `docs/spec.md` cited by the plan without a corresponding test whose name includes its ID.
-- **Scope creep:** Files modified outside the scope of `$ARGUMENTS` or `docs/plan.md`.
+- **Scope creep:** Files modified outside the scope of `$ARGUMENTS` or `docs/plans/0000-plan.md`.
 - **Authorization & status filtering:** Data access that does not filter by owner and *ready* status (`AC-3`, `AC-4`).
 - **Idempotency & transactions:** Any stage or worker side effect that is not idempotent:
   - reruns that append/duplicate instead of replacing output (`FR-9`),

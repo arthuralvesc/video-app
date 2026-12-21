@@ -1,6 +1,6 @@
 ---
 name: slice
-description: Implements one slice of docs/plan.md from its plan file in docs/plans/ using strict TDD (test commit, then implementation commit).
+description: Implements one slice of docs/plans/0000-plan.md from its plan file in docs/plans/ using strict TDD (test commit, then implementation commit).
 argument-hint: "[plan-file]"
 ---
 

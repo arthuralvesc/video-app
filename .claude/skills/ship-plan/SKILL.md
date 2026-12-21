@@ -11,10 +11,12 @@ Argument: the plan file path, e.g. `docs/plans/0009-start-upload.md`. If it is m
 
 Before starting, check `git status`: if there are uncommitted changes outside `.claude/`, stop and report them.
 
+Then bring local `main` up to date (`git fetch origin`, then `git switch main` and `git merge --ff-only origin/main`). `/review` and `/pull-request` compare against the local `main`; if it is behind, other merged work shows up in the diff as scope creep. If the fast-forward fails, stop and report it.
+
 Run these steps strictly in order:
 
 1. **Implement (`slicer` agent):**
-   Start the `slicer` agent with the plan path. Tell it to work on the branch the plan names, created from a freshly fetched `main` (if the plan was split, e.g. `9a`/`9b`, each part gets its own branch from `main`, never stacked). Wait for its summary.
+   Start the `slicer` agent with the plan path. Tell it to work on the branch the plan names, created from the updated local `main` (if the plan was split, e.g. `9a`/`9b`, each part gets its own branch from `main`, never stacked). Wait for its summary.
    - If it returns `STATUS: BLOCKED`, **stop** and report its question or failure. Do not review or open a PR.
    - Otherwise keep its branch name, commit list, and any decisions not covered by the plan.
 

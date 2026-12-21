@@ -2,6 +2,7 @@
 name: reviewer
 description: Reviews the current branch against its plan by running the /review skill (read-only).
 model: opus
+tools: Read, Grep, Glob, Bash, Skill
 skills:
   - review
 ---
