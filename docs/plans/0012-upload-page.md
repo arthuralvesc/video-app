@@ -6,11 +6,13 @@ Line 12 of `docs/plans/0000-plan.md`: file picker, progress, resume. Completes *
 
 The API can already start, resume, complete and list (#9–#11), but the web app only has a disabled "Upload video" button and a fixed "No videos yet". No line of the MVP plan covers showing the list, so this plan adds it: it is also how a user gets back to an unfinished upload.
 
-## Three PRs, in order
+## Five PRs, in order
 
 Each branches from an updated `main` after the previous one is merged, never stacked, and stays under 400 changed lines.
 
-- **12a**, branch `0012a-upload-client`: this plan and the upload code, without UI (about 330 lines)
+- **12a-1**, branch `0012a-1-put-part`: this plan and sending one part (about 310 lines)
+- **12a-2**, branch `0012a-2-send-parts`: sending all parts, with retries and total progress (about 230 lines)
+- **12a-3**, branch `0012a-3-upload`: starting, resuming and completing an upload, and the suggested title (about 210 lines)
 - **12b**, branch `0012b-upload-page`: the page and browser tests, completes **UP-8** (about 370 lines)
 - **12c**, branch `0012c-library-list`: the video list with Resume links (about 200 lines)
 
@@ -53,14 +55,14 @@ Before writing Next.js code, read the relevant guide in `node_modules/next/dist/
 
 ### 12a
 
-1. **Docs:** this plan as `docs/plans/0012-upload-page.md`; line 12 of `0000-plan.md` becomes "Upload page: file picker, progress, resume, and the video list".
-2. **Send one part:** new `app/src/lib/upload/put-part.ts`, `putPart(url, blob, { onProgress, signal })`. Rejects with a typed `PartError` carrying the status (0 for network failure or stall). Never puts the URL in an error or log: it is signed.
-3. **Send all parts:** new `app/src/lib/upload/send-parts.ts`, `sendParts({ file, upload, onProgress, signal })`:
+1. **Docs (12a-1):** this plan as `docs/plans/0012-upload-page.md`; line 12 of `0000-plan.md` becomes "Upload page: file picker, progress, resume, and the video list".
+2. **Send one part (12a-1):** new `app/src/lib/upload/put-part.ts`, `putPart(url, blob, { onProgress, signal })`. Rejects with a typed `PartError` carrying the status (0 for network failure or stall). Never puts the URL in an error or log: it is signed.
+3. **Send all parts (12a-2):** new `app/src/lib/upload/send-parts.ts`, `sendParts({ file, upload, onProgress, signal })`:
    - Part `n` is `file.slice((n - 1) * partSize, n * partSize)`.
    - At most `maxPartsInFlight` at once, using the API's value (UP-5).
    - Bytes sent = `storedParts` + finished parts + the current progress of each part in flight. A retried part goes back to 0.
    - When a part finally fails, abort the others and reject.
-4. **Whole upload:** new `app/src/lib/upload/upload.ts`: `startUpload`, `resumeUpload` and `completeUpload` (with the 409 rule above) on top of the existing `apiFetch` in `app/src/lib/api.ts`, plus `titleFromFileName` (drops the extension, trims, cuts to 100).
+4. **Whole upload (12a-3):** new `app/src/lib/upload/upload.ts`: `startUpload`, `resumeUpload` and `completeUpload` (with the 409 rule above) on top of the existing `apiFetch` in `app/src/lib/api.ts`, plus `titleFromFileName` (drops the extension, trims, cuts to 100).
 
 ### 12b
 
@@ -77,13 +79,13 @@ Before writing Next.js code, read the relevant guide in `node_modules/next/dist/
 ## Test cases (names include the criterion ID)
 
 **12a (unit, fake `XMLHttpRequest` and timers)**
-- **UP-8:** every progress event reaches `onProgress` with the total across parts, including parts already stored.
-- **UP-5:** never more than `maxPartsInFlight` at once; on resume, only the parts the API listed are sent.
-- **UP-6:** the slices, joined in order, equal the file, including a short last part.
-- A failed part is retried after 1, 2 and 4 s, then rejects and aborts the other. A 403 isn't retried. A 60 s stall is a failure.
-- Complete: a 409 leads to one resume, the missing parts and a second complete; a second 409 rejects.
-- Titles: extension removed, 100-character cut, `.mp4` alone gives an empty title.
-- US-6: errors and console output never contain the presigned URL, title or file name.
+- (12a-2) **UP-8:** every progress event reaches `onProgress` with the total across parts, including parts already stored.
+- (12a-2) **UP-5:** never more than `maxPartsInFlight` at once; on resume, only the parts the API listed are sent.
+- (12a-2) **UP-6:** the slices, joined in order, equal the file, including a short last part.
+- (12a-2; the stall in 12a-1) A failed part is retried after 1, 2 and 4 s, then rejects and aborts the other. A 403 isn't retried. A 60 s stall is a failure.
+- (12a-3) Complete: a 409 leads to one resume, the missing parts and a second complete; a second 409 rejects.
+- (12a-3) Titles: extension removed, 100-character cut, `.mp4` alone gives an empty title.
+- (12a-1 and 12a-3) US-6: errors and console output never contain the presigned URL, title or file name.
 
 **12b**
 - Unit: each row of the behaviour table; Upload is disabled without a file or title, and can't be pressed twice.
