@@ -31,7 +31,7 @@ export function resumeUpload(
   videoId: string,
   getToken: GetToken,
 ): Promise<Upload> {
-  return apiFetch(`/videos/${videoId}/upload`, getToken);
+  return apiFetch(`/videos/${encodeURIComponent(videoId)}/upload`, getToken);
 }
 
 /** Completes the upload once every part is sent. On a 409, sends whatever
@@ -45,9 +45,11 @@ export async function completeUpload({
   getToken: GetToken;
 }): Promise<CompletedUpload> {
   const complete = () =>
-    apiFetch<CompletedUpload>(`/videos/${videoId}/complete`, getToken, {
-      init: { method: 'POST' },
-    });
+    apiFetch<CompletedUpload>(
+      `/videos/${encodeURIComponent(videoId)}/complete`,
+      getToken,
+      { init: { method: 'POST' } },
+    );
   try {
     return await complete();
   } catch (error) {
