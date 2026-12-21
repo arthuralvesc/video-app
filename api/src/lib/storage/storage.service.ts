@@ -1,6 +1,7 @@
 import {
   AbortMultipartUploadCommand,
   CreateMultipartUploadCommand,
+  ListPartsCommand,
   type S3Client,
   UploadPartCommand,
 } from '@aws-sdk/client-s3';
@@ -9,6 +10,12 @@ import { Inject, Injectable } from '@nestjs/common';
 import { SETTINGS } from '../settings/settings.module.js';
 import type { Settings } from '../settings/settings.js';
 import { createS3Client } from './s3-client.js';
+
+export interface StoredPart {
+  partNumber: number;
+  size: number;
+  etag: string;
+}
 
 /** Object storage for the app's bucket (ADR 0002): multipart uploads. */
 @Injectable()
@@ -64,5 +71,30 @@ export class StorageService {
         UploadId: uploadId,
       }),
     );
+  }
+
+  /** Every part stored so far, following `NextPartNumberMarker`. */
+  async listParts(key: string, uploadId: string): Promise<StoredPart[]> {
+    const parts: StoredPart[] = [];
+    let marker: string | undefined;
+    do {
+      const page = await this.client.send(
+        new ListPartsCommand({
+          Bucket: this.bucket,
+          Key: key,
+          UploadId: uploadId,
+          ...(marker ? { PartNumberMarker: marker } : {}),
+        }),
+      );
+      for (const part of page.Parts ?? []) {
+        parts.push({
+          partNumber: part.PartNumber!,
+          size: part.Size!,
+          etag: part.ETag!,
+        });
+      }
+      marker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
+    } while (marker);
+    return parts;
   }
 }
