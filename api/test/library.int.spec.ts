@@ -49,6 +49,18 @@ function get(path: string, sub: string | null) {
   });
 }
 
+/** `PATCH /videos/:id` as this user; `null` sends no token. */
+function patch(id: string, sub: string | null, body: unknown) {
+  return fetch(`${baseUrl}/videos/${id}`, {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      ...(sub && { Authorization: `Bearer ${signTestToken({ sub })}` }),
+    },
+    body: JSON.stringify(body),
+  });
+}
+
 async function list(sub: string, cursor?: string | null): Promise<Page> {
   const query = cursor ? `?cursor=${cursor}` : '';
   const response = await get(`/videos${query}`, sub);
@@ -188,5 +200,111 @@ describe('GET /videos and GET /videos/:id (plan #11)', () => {
 
     expect((await get('/videos', null)).status).toBe(401);
     expect((await get(`/videos/${id}`, null)).status).toBe(401);
+  });
+});
+
+describe('PATCH /videos/:id (plan #11)', () => {
+  const states = [
+    'PENDING_UPLOAD',
+    'UPLOADED',
+    'PROCESSING',
+    'READY',
+    'FAILED',
+  ] as const;
+  const create = (overrides: Partial<Prisma.VideoCreateManyInput> = {}) =>
+    prisma.video.create({ data: row({ description: 'Antes', ...overrides }) });
+  const stored = (id: string) =>
+    prisma.video.findUniqueOrThrow({ where: { id } });
+
+  it.each(states)('AC-5: the owner edits a video in %s', async (state) => {
+    const before = await create({ state });
+
+    const response = await patch(before.id, OWNER, { title: ' Nova ' });
+
+    expect(response.status).toBe(200);
+    const details = await get(`/videos/${before.id}`, OWNER);
+    const body: unknown = await response.json();
+    expect(body).toEqual(await details.json());
+    expect(body).toMatchObject({ title: 'Nova', isOwner: true });
+  });
+
+  it.each([
+    [{ title: 'Nova' }, { title: 'Nova' }],
+    [{ description: 'Depois' }, { description: 'Depois' }],
+    [{ description: ' ' }, { description: null }],
+    [
+      { title: 'Nova', description: 'Depois' },
+      { title: 'Nova', description: 'Depois' },
+    ],
+  ])('AC-5: %j changes nothing else', async (body, changed) => {
+    const before = await create({ uploadId: 'upload', language: 'pt' });
+    const other = await create();
+
+    expect((await patch(before.id, OWNER, body)).status).toBe(200);
+
+    expect(await stored(before.id)).toEqual({
+      ...before,
+      ...changed,
+      updatedAt: expect.any(Date) as Date,
+    });
+    expect(await stored(other.id)).toEqual(other);
+  });
+
+  it.each([{ state: 'READY' }, { ownerId: OTHER }, { summary: 'segredo' }])(
+    'AC-5: refuses a valid title sent with %j',
+    async (extra) => {
+      const before = await create({ state: 'PROCESSING' });
+
+      const body = { title: 'Nova', ...extra };
+      const response = await patch(before.id, OWNER, body);
+
+      expect(response.status).toBe(400);
+      expect(await stored(before.id)).toEqual(before);
+    },
+  );
+
+  it('AC-5: a refusal names the known fields, never values or unknown keys', async () => {
+    const { id } = await create();
+
+    const body = { title: 'segredo'.repeat(20), segredo: 1 };
+    const response = await patch(id, OWNER, body);
+
+    expect(response.status).toBe(400);
+    const text = await response.text();
+    expect(text).toContain('Invalid fields: title"');
+    expect(text).not.toContain('segredo');
+  });
+
+  it.each(states)(
+    "AC-4: another user's edit of a video in %s changes nothing",
+    async (state) => {
+      const before = await create({ state });
+
+      const response = await patch(before.id, OTHER, { title: 'Nova' });
+
+      expect(response.status).toBe(state === 'READY' ? 403 : 404);
+      if (state !== 'READY') {
+        const unknown = await patch(randomUUID(), OTHER, { title: 'Nova' });
+        expect(unknown.status).toBe(404);
+        expect(await response.text()).toBe(await unknown.text());
+      }
+      expect(await stored(before.id)).toEqual(before);
+    },
+  );
+
+  it('AC-3: an invalid edit gets the same answer for hidden and unknown videos', async () => {
+    const { id } = await create({ state: 'PROCESSING' });
+
+    const hidden = await patch(id, OTHER, {});
+    const unknown = await patch(randomUUID(), OTHER, {});
+    expect([hidden.status, unknown.status]).toEqual([400, 400]);
+    expect(await hidden.text()).toBe(await unknown.text());
+  });
+
+  it('AC-1: an edit needs sign-in', async () => {
+    const before = await create();
+
+    expect((await patch(before.id, null, { title: 'Nova' })).status).toBe(401);
+    expect(await stored(before.id)).toEqual(before);
   });
 });

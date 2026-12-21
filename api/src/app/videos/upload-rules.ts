@@ -16,12 +16,20 @@ export const UPLOAD_LIMIT = Symbol('UPLOAD_LIMIT');
 /** Part URLs are issued at the start and stay valid this long. */
 export const PART_URL_TTL_SECONDS = 24 * 60 * 60;
 
+/** Text PostgreSQL can store: it refuses the NUL character. */
+export const storableText = z
+  .string()
+  .refine((text) => !text.includes('\0'), 'Must not contain NUL');
+
+/** A video's title, on upload and on edit (AC-5). */
+export const titleSchema = storableText.trim().min(1).max(100);
+
 /** The body of `POST /videos`. The declared type is only a first filter:
  * browsers send `''` for MKV and others, and ffprobe decides later (UP-4).
  * It becomes the S3 `Content-Type` header, so only a bare `video/subtype`
  * passes: Node throws on control or non-Latin-1 characters in headers. */
 export const startUploadSchema = z.object({
-  title: z.string().trim().min(1).max(100),
+  title: titleSchema,
   sizeBytes: z.number().int().min(1).max(MAX_UPLOAD_BYTES),
   contentType: z
     .string()

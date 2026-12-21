@@ -58,6 +58,7 @@ describe('upload rules', () => {
     ['empty', ''],
     ['only spaces', '   '],
     ['101 characters', 'a'.repeat(101)],
+    ['holding a NUL character', 'a\0b'],
   ])('UP-1: rejects a title that is %s', (_case, title) => {
     expect(parse({ title }).success).toBe(false);
   });

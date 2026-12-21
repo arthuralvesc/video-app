@@ -7,11 +7,13 @@ import {
   NotFoundException,
   Param,
   ParseUUIDPipe,
+  Patch,
   Post,
   Query,
 } from '@nestjs/common';
+import type { z } from 'zod';
 import { CurrentUser } from '../auth/current-user.decorator.js';
-import { cursorSchema } from './library-rules.js';
+import { cursorSchema, editVideoSchema } from './library-rules.js';
 import {
   LibraryService,
   type VideoDetails,
@@ -29,6 +31,20 @@ import { startUploadSchema } from './upload-rules.js';
 const videoId = new ParseUUIDPipe({
   exceptionFactory: () => new NotFoundException(),
 });
+
+/** The parsed body, or 400 with the names of the invalid known fields. It never
+ * echoes a value, such as the title, or an unknown key. */
+function parseBody<T>(schema: z.ZodType<T>, body: unknown): T {
+  const parsed = schema.safeParse(body);
+  if (parsed.success) return parsed.data;
+  // Issues with the body as a whole, such as an unknown key, have no path.
+  const fields = new Set(
+    parsed.error.issues.map((i) => i.path.join('.')).filter(Boolean),
+  );
+  throw new BadRequestException(
+    fields.size ? `Invalid fields: ${[...fields].join(', ')}` : 'Invalid body',
+  );
+}
 
 @Controller('videos')
 export class VideosController {
@@ -57,21 +73,23 @@ export class VideosController {
     return this.library.get(userId, id);
   }
 
+  /** Edits the title, the description or both; owner only (AC-4, AC-5). */
+  @Patch(':id')
+  edit(
+    @CurrentUser() userId: string,
+    @Param('id', videoId) id: string,
+    @Body() body: unknown,
+  ): Promise<VideoDetails> {
+    return this.library.edit(userId, id, parseBody(editVideoSchema, body));
+  }
+
   /** Creates the video and returns a URL for every part (UP-1). */
   @Post()
   start(
     @CurrentUser() userId: string,
     @Body() body: unknown,
   ): Promise<StartedUpload> {
-    const parsed = startUploadSchema.safeParse(body);
-    if (!parsed.success) {
-      // Field names only: the message never echoes a value such as the title.
-      const fields = [
-        ...new Set(parsed.error.issues.map((i) => i.path.join('.'))),
-      ];
-      throw new BadRequestException(`Invalid fields: ${fields.join(', ')}`);
-    }
-    return this.uploads.start(userId, parsed.data);
+    return this.uploads.start(userId, parseBody(startUploadSchema, body));
   }
 
   /** The stored parts and URLs for the missing ones (UP-5). */
