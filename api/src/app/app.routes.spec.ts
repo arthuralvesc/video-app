@@ -53,7 +53,12 @@ describe('routes', () => {
     const found = await routes();
 
     expect(found.map(({ route }) => route)).toEqual(
-      expect.arrayContaining(['GET /me', 'POST /videos']),
+      expect.arrayContaining([
+        'GET /me',
+        'POST /videos',
+        'GET /videos',
+        'GET /videos/:id',
+      ]),
     );
     expect(
       found.filter(({ isPublic }) => isPublic).map(({ route }) => route),
