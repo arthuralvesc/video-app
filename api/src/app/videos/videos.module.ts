@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { DbModule } from '../../db/db.module.js';
 import { StorageModule } from '../../lib/storage/storage.module.js';
+import { LibraryService } from './library.service.js';
 import { MAX_UPLOAD_BYTES, UPLOAD_LIMIT } from './upload-rules.js';
 import { UploadService } from './upload.service.js';
 import { VideosController } from './videos.controller.js';
@@ -9,6 +10,7 @@ import { VideosController } from './videos.controller.js';
   imports: [DbModule, StorageModule],
   controllers: [VideosController],
   providers: [
+    LibraryService,
     UploadService,
     { provide: UPLOAD_LIMIT, useValue: MAX_UPLOAD_BYTES },
   ],
