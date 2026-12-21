@@ -94,9 +94,11 @@ it('US-6: errors and the console never contain the signed URL, title or file nam
   const spies = (['log', 'info', 'warn', 'error', 'debug'] as const).map(
     (level) => vi.spyOn(console, level).mockImplementation(() => {}),
   );
-  const caught = (error: unknown) => error as Error;
+  const caught = (error: unknown) => error;
   answer([400, { message: 'My title' }], [409, {}], [200, resumed]);
-  const errors = [await startUpload(file, 'My title', getToken).catch(caught)];
+  const errors: unknown[] = [
+    await startUpload(file, 'My title', getToken).catch(caught),
+  ];
   const result = complete().catch(caught);
   await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
   FakeXhr.sent[0]!.respond(403);
