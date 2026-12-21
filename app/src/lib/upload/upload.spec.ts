@@ -26,8 +26,8 @@ const calls = () =>
       `${init?.method ?? 'GET'} ${new URL(url as string).pathname}`,
   );
 
-const complete = () =>
-  completeUpload({ videoId: 'v1', file, getToken, onProgress: vi.fn() });
+const complete = (videoId = 'v1') =>
+  completeUpload({ videoId, file, getToken, onProgress: vi.fn() });
 
 beforeEach(() => {
   fetchMock.mockReset();
@@ -81,6 +81,16 @@ describe('completeUpload', () => {
     answer([409, {}], [200, { ...resumed, parts: [] }], [409, {}]);
     await expect(complete()).rejects.toMatchObject({ status: 409 });
     expect(calls()).toEqual(twice);
+  });
+
+  it('UP-5: resume and complete encode the video ID in the path', async () => {
+    answer([409, {}], [200, { ...resumed, parts: [] }], [200, completed]);
+    await complete('../me?x=');
+    expect(calls()).toEqual([
+      'POST /videos/..%2Fme%3Fx%3D/complete',
+      'GET /videos/..%2Fme%3Fx%3D/upload',
+      'POST /videos/..%2Fme%3Fx%3D/complete',
+    ]);
   });
 
   it('UP-2: a 400 rejects at once', async () => {
