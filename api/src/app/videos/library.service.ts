@@ -1,9 +1,14 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import type { Prisma } from '../../db/generated/client.js';
 import { PrismaService } from '../../db/prisma.service.js';
 import {
   PAGE_SIZE,
   encodeCursor,
+  type EditVideo,
   type LibraryCursor,
 } from './library-rules.js';
 import { visibleTo } from './video-access.js';
@@ -37,7 +42,7 @@ export interface VideoPage {
   nextCursor: string | null;
 }
 
-/** Lists and reads the videos a user may see (ADR 0008). */
+/** Lists and reads the videos a user may see, and edits their own (ADR 0008). */
 @Injectable()
 export class LibraryService {
   constructor(private readonly prisma: PrismaService) {}
@@ -66,6 +71,23 @@ export class LibraryService {
     });
     if (!row) throw new NotFoundException();
     return toDetails(userId, row);
+  }
+
+  /** Changes the owner's video, in any state (AC-5). The write itself checks
+   * the owner; anyone else gets 403 if they may see the video, or 404 (AC-4). */
+  async edit(
+    userId: string,
+    id: string,
+    changes: EditVideo,
+  ): Promise<VideoDetails> {
+    const [row] = await this.prisma.video.updateManyAndReturn({
+      where: { id, ownerId: userId },
+      data: changes,
+      select: videoFields,
+    });
+    if (row) return toDetails(userId, row);
+    await this.get(userId, id);
+    throw new ForbiddenException();
   }
 }
 

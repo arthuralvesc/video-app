@@ -41,12 +41,12 @@ export const cursorSchema = z
  * (AC-5). An empty description is stored as `null`. */
 export const editVideoSchema = z
   .strictObject({
-    title: titleSchema.optional(),
+    title: titleSchema.exactOptional(),
     description: storableText
       .trim()
       .max(1000)
       .transform((text) => text || null)
-      .optional(),
+      .exactOptional(),
   })
   .refine((changes) => Object.keys(changes).length > 0, 'Nothing to edit');
 
