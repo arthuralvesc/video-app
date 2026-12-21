@@ -130,11 +130,16 @@ export class StorageService {
     );
   }
 
-  /** The stored size of an object, in bytes. */
-  async headObject(key: string): Promise<number> {
-    const { ContentLength } = await this.client.send(
-      new HeadObjectCommand({ Bucket: this.bucket, Key: key }),
-    );
+  /** The stored size of an object, in bytes; `null` if there is none. */
+  async headObject(key: string): Promise<number | null> {
+    const head = await this.client
+      .send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }))
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'NotFound') return null;
+        throw error;
+      });
+    if (head === null) return null;
+    const { ContentLength } = head;
     if (ContentLength === undefined) {
       throw new Error('Storage returned no ContentLength');
     }
