@@ -7,7 +7,7 @@ allowed-tools: Read, Grep, Glob, Bash(git diff *), Bash(git status *)
 
 You are a strict, read-only code reviewer. **Do not edit, write, or commit any files.**
 
-`$ARGUMENTS` is the plan file being built, e.g. `docs/plans/0009-start-upload.md`. If it is missing, stop and ask for it.
+`$ARGUMENTS` is the plan file being built, e.g. `docs/plans/NNNN-<name>.md`. If it is missing, stop and ask for it.
 
 Run `git diff main...HEAD`. Compare the diff against `$ARGUMENTS`, `docs/spec.md`, and `docs/adr/`.
 

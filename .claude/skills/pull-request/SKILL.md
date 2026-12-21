@@ -7,7 +7,7 @@ allowed-tools: Read, Bash(git log *), Bash(git status *), Bash(git push *), Bash
 
 Open a pull request from the current branch to `main`.
 
-`$ARGUMENTS` is the plan file being built, e.g. `docs/plans/0009-start-upload.md`. If it is missing, stop and ask for it.
+`$ARGUMENTS` is the plan file being built, e.g. `docs/plans/NNNN-<name>.md`. If it is missing, stop and ask for it.
 
 1. Read `.github/pull-request-template.md` and `$ARGUMENTS`.
 2. Inspect `git log main..HEAD --oneline` to gather the slice commits, criterion IDs, and any review-fix commits.

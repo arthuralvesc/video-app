@@ -7,7 +7,7 @@ disable-model-invocation: true
 
 You are the orchestrator. **Do not write or edit code yourself**, and do not read whole diffs in this conversation. Hand each step to a new instance of its agent from `.claude/agents/` so this context stays clean. Pass each one only what it needs; never fork this conversation.
 
-Argument: the plan file path, e.g. `docs/plans/0009-start-upload.md`. If it is missing or the file does not exist, stop and ask for it.
+Argument: the plan file path, e.g. `docs/plans/NNNN-<name>.md`. If it is missing or the file does not exist, stop and ask for it.
 
 Before starting, check `git status`: if there are uncommitted changes outside `.claude/`, stop and report them.
 
@@ -16,7 +16,7 @@ Then bring local `main` up to date (`git fetch origin`, then `git switch main` a
 Run these steps strictly in order:
 
 1. **Implement (`slicer` agent):**
-   Start the `slicer` agent with the plan path. Tell it to work on the branch the plan names, created from the updated local `main` (if the plan was split, e.g. `9a`/`9b`, each part gets its own branch from `main`, never stacked). Wait for its summary.
+   Start the `slicer` agent with the plan path. Tell it to work on the branch the plan names, created from the updated local `main` (if the plan was split, e.g. `Na`/`Nb`, each part gets its own branch from `main`, never stacked). Wait for its summary.
    - If it returns `STATUS: BLOCKED`, **stop** and report its question or failure. Do not review or open a PR.
    - Otherwise keep its branch name, commit list, and any decisions not covered by the plan.
 
