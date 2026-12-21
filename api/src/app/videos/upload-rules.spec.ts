@@ -1,6 +1,8 @@
 import {
+  MAX_PARTS_IN_FLIGHT,
   MAX_UPLOAD_BYTES,
   PART_SIZE,
+  missingParts,
   partCount,
   startUploadSchema,
 } from './upload-rules.js';
@@ -64,4 +66,24 @@ describe('upload rules', () => {
     expect(parse({ title: '  Talk  ' }).data?.title).toBe('Talk');
     expect(parse({ title: ` ${'a'.repeat(100)} ` }).success).toBe(true);
   });
+
+  it('UP-5: parts lost in flight at 50% of 10 GB stay within max(5%, 100 MB)', () => {
+    const lost = MAX_PARTS_IN_FLIGHT * PART_SIZE;
+    expect(MAX_PARTS_IN_FLIGHT).toBe(2);
+    expect(lost).toBeLessThanOrEqual(100_000_000);
+    expect(lost).toBeLessThanOrEqual(Math.max(0.05 * 10_000_000_000, 1e8));
+  });
+
+  it.each([
+    [PART_SIZE * 2 + 1, [], [1, 2, 3]],
+    [PART_SIZE * 2 + 1, [1], [2, 3]],
+    [PART_SIZE * 2 + 1, [3, 1], [2]],
+    [PART_SIZE * 2 + 1, [1, 2, 3], []],
+    [1000, [1, 2], []],
+  ])(
+    'UP-5: a declared size of %i with parts %j stored misses %j',
+    (size, stored, missing) => {
+      expect(missingParts(size, stored)).toEqual(missing);
+    },
+  );
 });
