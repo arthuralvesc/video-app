@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,6 +16,7 @@ import {
   MAX_PARTS_IN_FLIGHT,
   PART_SIZE,
   PART_URL_TTL_SECONDS,
+  UPLOAD_LIMIT,
   missingParts,
   type StartUpload,
 } from './upload-rules.js';
@@ -29,7 +32,13 @@ export interface ResumedUpload extends StartedUpload {
   storedParts: { partNumber: number; size: number }[];
 }
 
-/** Opens and resumes a video's multipart upload (ADR 0002). */
+export interface CompletedUpload {
+  videoId: string;
+  state: 'UPLOADED';
+  sizeBytes: number;
+}
+
+/** Opens, resumes and completes a video's multipart upload (ADR 0002). */
 @Injectable()
 export class UploadService {
   private readonly logger = new Logger(UploadService.name);
@@ -37,6 +46,7 @@ export class UploadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    @Inject(UPLOAD_LIMIT) private readonly limit: number,
   ) {}
 
   async start(ownerId: string, input: StartUpload): Promise<StartedUpload> {
@@ -112,6 +122,52 @@ export class UploadService {
       storedParts: stored.map(({ partNumber, size }) => ({ partNumber, size })),
       parts: await this.presign(sourceKey, uploadId, missing),
     };
+  }
+
+  /** Assembles the stored parts and checks the real size (UP-2, UP-6). */
+  async complete(ownerId: string, id: string): Promise<CompletedUpload> {
+    const video = await this.ownVideo(ownerId, id);
+    if (video.state === 'UPLOADED') {
+      // A retry after success is harmless.
+      return {
+        videoId: id,
+        state: 'UPLOADED',
+        sizeBytes: Number(video.sizeBytes),
+      };
+    }
+    const { sourceKey } = video;
+    const uploadId = this.openUploadId(video);
+    const stored = await this.storage.listParts(sourceKey, uploadId);
+    const missing = missingParts(
+      Number(video.sizeBytes),
+      stored.map((p) => p.partNumber),
+    );
+    if (missing.length > 0) {
+      throw new ConflictException({
+        message: 'Parts are missing',
+        missingParts: missing,
+      });
+    }
+    await this.storage.completeMultipartUpload(sourceKey, uploadId, stored);
+
+    const size = await this.storage.headObject(sourceKey);
+    if (size > this.limit) {
+      await this.storage.deleteObject(sourceKey);
+      await this.prisma.video.deleteMany({ where: { id } });
+      this.logger.warn({ event: 'upload.too_large', videoId: id });
+      throw new BadRequestException('The file is too large');
+    }
+
+    const { count } = await this.prisma.video.updateMany({
+      where: { id, state: 'PENDING_UPLOAD' },
+      data: { state: 'UPLOADED', uploadId: null, sizeBytes: BigInt(size) },
+    });
+    if (count === 0) {
+      // Deleted meanwhile (#18): leave no file behind.
+      await this.storage.deleteObject(sourceKey);
+      throw new NotFoundException();
+    }
+    return { videoId: id, state: 'UPLOADED', sizeBytes: size };
   }
 
   /** The caller's video; someone else's is not found (AGENTS.md). */
