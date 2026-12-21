@@ -119,6 +119,7 @@ it.each([
   ['no extension', 'no extension'],
   ['.mp4', ''],
   [`${'a'.repeat(120)}.mp4`, 'a'.repeat(100)],
+  [`${'a'.repeat(99)}😀.mp4`, 'a'.repeat(99)],
 ])('AC-5: the file name %s suggests the title "%s"', (name, title) => {
   expect(titleFromFileName(name)).toBe(title);
 });
