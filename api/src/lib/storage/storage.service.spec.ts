@@ -1,10 +1,11 @@
 import {
   AbortMultipartUploadCommand,
   CreateMultipartUploadCommand,
+  ListPartsCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { loadSettings } from '../settings/settings.js';
-import { StorageService } from './storage.service.js';
+import { StorageService, UploadGoneError } from './storage.service.js';
 
 const settings = loadSettings({ NODE_ENV: 'test', S3_BUCKET: 'bucket-x' });
 const key = 'videos/abc/original';
@@ -73,5 +74,46 @@ describe('StorageService', () => {
       Key: key,
       UploadId: 'up-1',
     });
+  });
+
+  it('UP-5: lists every stored part across pages', async () => {
+    send
+      .mockResolvedValueOnce({
+        Parts: [{ PartNumber: 1, Size: 10, ETag: '"a"' }],
+        IsTruncated: true,
+        NextPartNumberMarker: '1',
+      } as never)
+      .mockResolvedValueOnce({
+        Parts: [{ PartNumber: 3, Size: 4, ETag: '"c"' }],
+        IsTruncated: false,
+      } as never);
+
+    await expect(storage.listParts(key, 'up-1')).resolves.toEqual([
+      { partNumber: 1, size: 10, etag: '"a"' },
+      { partNumber: 3, size: 4, etag: '"c"' },
+    ]);
+
+    const [first, second] = send.mock.calls.map(
+      (args: unknown[]) => args[0] as ListPartsCommand,
+    );
+    expect(first).toBeInstanceOf(ListPartsCommand);
+    const input = { Bucket: 'bucket-x', Key: key, UploadId: 'up-1' };
+    expect(first!.input).toEqual(input);
+    expect(second!.input).toEqual({ ...input, PartNumberMarker: '1' });
+  });
+
+  it('UP-5: listParts reports a missing upload as UploadGoneError', async () => {
+    send.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { name: 'NoSuchUpload' }) as never,
+    );
+    await expect(storage.listParts(key, 'up-1')).rejects.toBeInstanceOf(
+      UploadGoneError,
+    );
+  });
+
+  it('UP-5: listParts passes other errors through', async () => {
+    const error = Object.assign(new Error('x'), { name: 'AccessDenied' });
+    send.mockRejectedValueOnce(error as never);
+    await expect(storage.listParts(key, 'up-1')).rejects.toBe(error);
   });
 });

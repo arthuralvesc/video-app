@@ -6,6 +6,10 @@ export const MAX_UPLOAD_BYTES = 10_000_000_000;
 /** Every part but the last is this size (ADR 0002). */
 export const PART_SIZE = 32 * 1024 * 1024;
 
+/** A lost part costs at most `PART_SIZE`, so 2 in flight lose at most
+ * 64 MiB, within the 100 MB that UP-5 allows; 3 would be 100.7 MB. */
+export const MAX_PARTS_IN_FLIGHT = 2;
+
 /** Part URLs are issued at the start and stay valid this long. */
 export const PART_URL_TTL_SECONDS = 24 * 60 * 60;
 
@@ -26,4 +30,16 @@ export type StartUpload = z.infer<typeof startUploadSchema>;
 
 export function partCount(sizeBytes: number): number {
   return Math.ceil(sizeBytes / PART_SIZE);
+}
+
+/** Part numbers `1..partCount(declaredSize)` not yet stored, in order. */
+export function missingParts(
+  declaredSize: number,
+  stored: readonly number[],
+): number[] {
+  const have = new Set(stored);
+  return Array.from(
+    { length: partCount(declaredSize) },
+    (_, i) => i + 1,
+  ).filter((n) => !have.has(n));
 }

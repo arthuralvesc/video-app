@@ -1,21 +1,35 @@
 import { randomUUID } from 'node:crypto';
-import { Injectable, Logger } from '@nestjs/common';
-import { PrismaService } from '../../db/prisma.service.js';
-import { StorageService } from '../../lib/storage/storage.service.js';
 import {
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { PrismaService } from '../../db/prisma.service.js';
+import {
+  StorageService,
+  UploadGoneError,
+} from '../../lib/storage/storage.service.js';
+import {
+  MAX_PARTS_IN_FLIGHT,
   PART_SIZE,
   PART_URL_TTL_SECONDS,
-  partCount,
+  missingParts,
   type StartUpload,
 } from './upload-rules.js';
 
 export interface StartedUpload {
   videoId: string;
   partSize: number;
+  maxPartsInFlight: number;
   parts: { partNumber: number; url: string }[];
 }
 
-/** Opens a multipart upload for a new video (ADR 0002). */
+export interface ResumedUpload extends StartedUpload {
+  storedParts: { partNumber: number; size: number }[];
+}
+
+/** Opens and resumes a video's multipart upload (ADR 0002). */
 @Injectable()
 export class UploadService {
   private readonly logger = new Logger(UploadService.name);
@@ -61,17 +75,71 @@ export class UploadService {
       throw error;
     }
 
-    const parts = await Promise.all(
-      Array.from({ length: partCount(input.sizeBytes) }, async (_, i) => ({
-        partNumber: i + 1,
+    const parts = missingParts(input.sizeBytes, []); // All of them.
+    return {
+      videoId: id,
+      partSize: PART_SIZE,
+      maxPartsInFlight: MAX_PARTS_IN_FLIGHT,
+      parts: await this.presign(key, uploadId, parts),
+    };
+  }
+
+  /** The parts already stored, and fresh URLs for the missing ones (UP-5). */
+  async resume(ownerId: string, id: string): Promise<ResumedUpload> {
+    const { sourceKey, sizeBytes, ...video } = await this.ownVideo(ownerId, id);
+    const uploadId = this.openUploadId(video);
+    const stored = await this.storage
+      .listParts(sourceKey, uploadId)
+      .catch((error: unknown) => {
+        if (!(error instanceof UploadGoneError)) throw error;
+        // Expired or aborted in storage: the client must start over.
+        this.logger.warn({
+          event: 'upload.gone',
+          videoId: id,
+          stage: 'upload',
+          error: 'NoSuchUpload',
+        });
+        throw new ConflictException('The upload is no longer open');
+      });
+    const missing = missingParts(
+      Number(sizeBytes),
+      stored.map((p) => p.partNumber),
+    );
+    return {
+      videoId: id,
+      partSize: PART_SIZE,
+      maxPartsInFlight: MAX_PARTS_IN_FLIGHT,
+      storedParts: stored.map(({ partNumber, size }) => ({ partNumber, size })),
+      parts: await this.presign(sourceKey, uploadId, missing),
+    };
+  }
+
+  /** The caller's video; someone else's is not found (AGENTS.md). */
+  private async ownVideo(ownerId: string, id: string) {
+    const video = await this.prisma.video.findFirst({ where: { id, ownerId } });
+    if (!video) throw new NotFoundException();
+    return video;
+  }
+
+  /** The open upload's ID; 409 once the video has left `PENDING_UPLOAD`. */
+  private openUploadId(video: { state: string; uploadId: string | null }) {
+    if (video.state !== 'PENDING_UPLOAD' || !video.uploadId) {
+      throw new ConflictException('The upload is no longer open');
+    }
+    return video.uploadId;
+  }
+
+  private presign(key: string, uploadId: string, numbers: number[]) {
+    return Promise.all(
+      numbers.map(async (partNumber) => ({
+        partNumber,
         url: await this.storage.presignPart(
           key,
           uploadId,
-          i + 1,
+          partNumber,
           PART_URL_TTL_SECONDS,
         ),
       })),
     );
-    return { videoId: id, partSize: PART_SIZE, parts };
   }
 }
