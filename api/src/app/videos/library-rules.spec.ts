@@ -1,4 +1,8 @@
-import { cursorSchema, encodeCursor } from './library-rules.js';
+import {
+  cursorSchema,
+  editVideoSchema,
+  encodeCursor,
+} from './library-rules.js';
 
 const position = {
   createdAt: new Date('2026-12-21T10:00:00.123Z'),
@@ -26,5 +30,40 @@ describe('library rules', () => {
     ['after year 9999', encode(`[253402300800000,"${position.id}"]`)],
   ])('AC-2: refuses a cursor that is %s', (_case, cursor) => {
     expect(cursorSchema.safeParse(cursor).success).toBe(false);
+  });
+
+  it.each([
+    ['a title of 1 character', { title: 'a' }],
+    ['a title of 100 characters', { title: 'a'.repeat(100) }],
+    ['a description of 1,000 characters', { description: 'a'.repeat(1000) }],
+    ['both fields', { title: 'Aula', description: 'Linha 1\nLinha 2' }],
+  ])('AC-5: accepts %s', (_case, body) => {
+    expect(editVideoSchema.parse(body)).toEqual(body);
+  });
+
+  it('AC-5: trims both fields, and an empty description becomes null', () => {
+    expect(
+      editVideoSchema.parse({ title: ' Aula ', description: ' Sobre ' }),
+    ).toEqual({ title: 'Aula', description: 'Sobre' });
+    expect(editVideoSchema.parse({ description: '' })).toEqual({
+      description: null,
+    });
+    expect(editVideoSchema.parse({ description: '  ' })).toEqual({
+      description: null,
+    });
+  });
+
+  it.each([
+    ['an empty title', { title: '' }],
+    ['a title of only spaces', { title: '   ' }],
+    ['a title of 101 characters', { title: 'a'.repeat(101) }],
+    ['a title with a NUL character', { title: 'a\0b' }],
+    ['a description of 1,001 characters', { description: 'a'.repeat(1001) }],
+    ['a description with a NUL character', { description: 'a\0b' }],
+    ['an empty body', {}],
+    ['no body', undefined],
+    ['an unknown field', { title: 'Aula', state: 'READY' }],
+  ])('AC-5: refuses %s', (_case, body) => {
+    expect(editVideoSchema.safeParse(body).success).toBe(false);
   });
 });
