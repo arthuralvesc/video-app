@@ -259,6 +259,22 @@ describe('POST /videos/:id/complete (plan #10)', () => {
     expect(resumed.parts.map((p) => p.partNumber)).toEqual([2]);
   });
 
+  it('UP-6: completing an upload that storage no longer has returns 409', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    const { uploadId } = await prisma.video.findUniqueOrThrow({
+      where: { id: videoId },
+    });
+    await s3.send(
+      new AbortMultipartUploadCommand({
+        Bucket,
+        Key: keyOf(videoId),
+        UploadId: uploadId!,
+      }),
+    );
+
+    expect((await complete(videoId)).status).toBe(409);
+  });
+
   it('UP-2: a stored size smaller than declared replaces the declared size', async () => {
     const videoId = await uploadOnePart(1_000, 800);
 
