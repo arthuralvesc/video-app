@@ -7,10 +7,12 @@ allowed-tools: Read, Bash(git log *), Bash(git status *), Bash(git push *), Bash
 
 Open a pull request from the current branch to `main`.
 
-1. Read `.github/pull-request-template.md` and `$ARGUMENTS` (if provided).
+`$ARGUMENTS` is the plan file being built, e.g. `docs/plans/0009-start-upload.md`. If it is missing, stop and ask for it.
+
+1. Read `.github/pull-request-template.md` and `$ARGUMENTS`.
 2. Inspect `git log main..HEAD --oneline` to gather the slice commits, criterion IDs, and any review-fix commits.
 3. Fill out the PR template completely:
-   - Plan file path and line/row number from `docs/plans/0000-plan.md`
+   - Plan: the path of `$ARGUMENTS`, and the row it implements as its Context section states it
    - Acceptance criteria IDs covered
    - Author checklist checked honestly, explaining any exceptions
    - Brief summary of any issues caught and fixed during the automated review cycle
