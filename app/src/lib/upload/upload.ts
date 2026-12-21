@@ -65,5 +65,6 @@ export function titleFromFileName(name: string): string {
   return name
     .replace(/\.[^.\s]+$/, '')
     .trim()
-    .slice(0, 100);
+    .slice(0, 100)
+    .replace(/[\uD800-\uDBFF]$/, ''); // half an emoji, left by the cut
 }
