@@ -85,12 +85,14 @@ async function put(url: string, size: number) {
 }
 
 describe('GET /videos/:id/upload (plan #10)', () => {
-  it('UP-5: resuming at part 2 of 3 re-sends only the lost part', async () => {
-    const size = 2 * PART_SIZE + 1024 * 1024;
+  it('UP-5: an upload interrupted at 50% re-sends at most max(5%, 100 MB)', async () => {
+    const size = 4 * PART_SIZE;
     const started = await start(size);
     expect(started.maxPartsInFlight).toBe(MAX_PARTS_IN_FLIGHT);
     await put(started.parts[0]!.url, PART_SIZE);
-    // Part 2 was in flight when the connection dropped.
+    await put(started.parts[1]!.url, PART_SIZE);
+    // Parts 3 and 4 were in flight when the connection dropped.
+    const sentBeforeDrop = [1, 2, 3, 4];
 
     const response = await resume(started.videoId);
 
@@ -100,13 +102,21 @@ describe('GET /videos/:id/upload (plan #10)', () => {
       videoId: started.videoId,
       partSize: PART_SIZE,
       maxPartsInFlight: MAX_PARTS_IN_FLIGHT,
-      storedParts: [{ partNumber: 1, size: PART_SIZE }],
+      storedParts: [
+        { partNumber: 1, size: PART_SIZE },
+        { partNumber: 2, size: PART_SIZE },
+      ],
     });
-    expect(resumed.parts.map((p) => p.partNumber)).toEqual([2, 3]);
-    // At most MAX_PARTS_IN_FLIGHT parts are lost and sent again.
-    expect(MAX_PARTS_IN_FLIGHT * PART_SIZE).toBeLessThanOrEqual(
-      Math.max(0.05 * size, 100_000_000),
-    );
+    expect(resumed.parts.map((p) => p.partNumber)).toEqual([3, 4]);
+    // Bytes sent before the drop that the resume asks for again.
+    const resent = resumed.parts
+      .filter((p) => sentBeforeDrop.includes(p.partNumber))
+      .reduce(
+        (total, p) =>
+          total + Math.min(PART_SIZE, size - (p.partNumber - 1) * PART_SIZE),
+        0,
+      );
+    expect(resent).toBeLessThanOrEqual(Math.max(0.05 * size, 100_000_000));
   });
 
   it('UP-5: resuming an upload that storage no longer has returns 409', async () => {
