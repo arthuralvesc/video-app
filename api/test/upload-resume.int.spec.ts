@@ -1,11 +1,18 @@
-import { randomUUID } from 'node:crypto';
-import { AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
+import { createHash, randomUUID } from 'node:crypto';
+import {
+  AbortMultipartUploadCommand,
+  GetObjectCommand,
+  HeadObjectCommand,
+  ListPartsCommand,
+} from '@aws-sdk/client-s3';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app/app.module.js';
+import { PrismaService } from '../src/db/prisma.service.js';
 import {
   MAX_PARTS_IN_FLIGHT,
   PART_SIZE,
+  UPLOAD_LIMIT,
 } from '../src/app/videos/upload-rules.js';
 import { loadSettings } from '../src/lib/settings/settings.js';
 import { createS3Client } from '../src/lib/storage/s3-client.js';
@@ -31,18 +38,27 @@ interface Upload {
 let app: INestApplication;
 let baseUrl: string;
 
-beforeAll(async () => {
-  const moduleRef = await Test.createTestingModule({
-    imports: [AppModule.forRoot(settings)],
-  }).compile();
-  app = moduleRef.createNestApplication({ logger: false });
-  await app.listen(0, '127.0.0.1');
-  baseUrl = await app.getUrl();
-});
+/** Runs the app for the enclosing `describe`, with an optional lower
+ * stored-size limit so UP-2 needs no 10 GB upload. */
+function withApp(limit?: number) {
+  beforeAll(async () => {
+    let builder = Test.createTestingModule({
+      imports: [AppModule.forRoot(settings)],
+    });
+    if (limit !== undefined) {
+      builder = builder.overrideProvider(UPLOAD_LIMIT).useValue(limit);
+    }
+    app = (await builder.compile()).createNestApplication({ logger: false });
+    await app.listen(0, '127.0.0.1');
+    baseUrl = await app.getUrl();
+  });
+  afterAll(() => app.close());
+}
 
 beforeEach(() => truncateAll());
 
 afterEach(async () => {
+  vi.restoreAllMocks();
   const open = await prisma.video.findMany({
     where: { uploadId: { not: null } },
   });
@@ -55,16 +71,39 @@ afterEach(async () => {
   }
 });
 
-afterAll(async () => {
-  await app.close();
-  await prisma.$disconnect();
-});
+afterAll(() => prisma.$disconnect());
+
+/** Deterministic bytes (xorshift32), so a failure reproduces. */
+function file(size: number): Uint8Array<ArrayBuffer> {
+  const words = new Uint32Array(Math.ceil(size / 4));
+  let x = 1;
+  for (let i = 0; i < words.length; i++) {
+    x ^= x << 13;
+    x ^= x >>> 17;
+    x ^= x << 5;
+    words[i] = x >>> 0;
+  }
+  return new Uint8Array(words.buffer, 0, size);
+}
+
+const sha256 = (data: Uint8Array) =>
+  createHash('sha256').update(data).digest('hex');
+
+const keyOf = (id: string) => `videos/${id}/original`;
+const head = (id: string) =>
+  s3.send(new HeadObjectCommand({ Bucket, Key: keyOf(id) }));
 
 const auth = (token: string | null = signTestToken()) =>
   token ? { Authorization: `Bearer ${token}` } : {};
 
 const resume = (id: string, token?: string | null) =>
   fetch(`${baseUrl}/videos/${id}/upload`, { headers: auth(token) });
+
+const complete = (id: string, token?: string | null) =>
+  fetch(`${baseUrl}/videos/${id}/complete`, {
+    method: 'POST',
+    headers: auth(token),
+  });
 
 async function start(sizeBytes: number): Promise<Upload> {
   const response = await fetch(`${baseUrl}/videos`, {
@@ -76,15 +115,22 @@ async function start(sizeBytes: number): Promise<Upload> {
   return (await response.json()) as Upload;
 }
 
-async function put(url: string, size: number) {
-  const response = await fetch(url, {
-    method: 'PUT',
-    body: new Uint8Array(size),
-  });
+async function put(url: string, data: number | Uint8Array<ArrayBuffer>) {
+  const body = typeof data === 'number' ? new Uint8Array(data) : data;
+  const response = await fetch(url, { method: 'PUT', body });
   expect(response.status).toBe(200);
 }
 
+/** Starts a one-part upload of `declared` bytes and stores `stored` bytes. */
+async function uploadOnePart(declared: number, stored: number) {
+  const { videoId, parts } = await start(declared);
+  await put(parts[0]!.url, stored);
+  return videoId;
+}
+
 describe('GET /videos/:id/upload (plan #10)', () => {
+  withApp();
+
   it('UP-5: an upload interrupted at 50% re-sends at most max(5%, 100 MB)', async () => {
     const size = 4 * PART_SIZE;
     const started = await start(size);
@@ -148,5 +194,176 @@ describe('GET /videos/:id/upload (plan #10)', () => {
     ] as const) {
       expect((await resume(id, token)).status).toBe(status);
     }
+  });
+});
+
+describe('POST /videos/:id/complete (plan #10)', () => {
+  withApp();
+
+  const original = file(2 * PART_SIZE + 1024 * 1024);
+  const slice = (n: number) =>
+    original.subarray((n - 1) * PART_SIZE, n * PART_SIZE);
+
+  it('UP-6: a resumed upload is stored byte for byte', async () => {
+    const started = await start(original.length);
+    await put(started.parts[0]!.url, slice(1));
+    const resumed = (await (await resume(started.videoId)).json()) as Upload;
+    for (const { partNumber, url } of resumed.parts) {
+      await put(url, slice(partNumber));
+    }
+
+    const response = await complete(started.videoId);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      videoId: started.videoId,
+      state: 'UPLOADED',
+      sizeBytes: original.length,
+    });
+    const video = await prisma.video.findUniqueOrThrow({
+      where: { id: started.videoId },
+    });
+    expect(video).toMatchObject({
+      state: 'UPLOADED',
+      uploadId: null,
+      sizeBytes: BigInt(original.length),
+    });
+    const stored = await s3.send(
+      new GetObjectCommand({ Bucket, Key: keyOf(started.videoId) }),
+    );
+    const bytes = await stored.Body!.transformToByteArray();
+    expect(sha256(bytes)).toBe(sha256(original));
+  });
+
+  it('UP-6: a missing part blocks completion and leaves the upload open', async () => {
+    const started = await start(original.length);
+    await put(started.parts[0]!.url, slice(1));
+    await put(started.parts[2]!.url, slice(3));
+
+    const response = await complete(started.videoId);
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ missingParts: [2] });
+    const { uploadId } = await prisma.video.findUniqueOrThrow({
+      where: { id: started.videoId },
+    });
+    const listed = await s3.send(
+      new ListPartsCommand({
+        Bucket,
+        Key: keyOf(started.videoId),
+        UploadId: uploadId!,
+      }),
+    );
+    expect(listed.Parts?.map((p) => p.PartNumber)).toEqual([1, 3]);
+    const resumed = (await (await resume(started.videoId)).json()) as Upload;
+    expect(resumed.parts.map((p) => p.partNumber)).toEqual([2]);
+  });
+
+  it('UP-6: completing an upload that storage no longer has returns 409', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    const { uploadId } = await prisma.video.findUniqueOrThrow({
+      where: { id: videoId },
+    });
+    await s3.send(
+      new AbortMultipartUploadCommand({
+        Bucket,
+        Key: keyOf(videoId),
+        UploadId: uploadId!,
+      }),
+    );
+
+    expect((await complete(videoId)).status).toBe(409);
+  });
+
+  it('UP-2: a stored size smaller than declared replaces the declared size', async () => {
+    const videoId = await uploadOnePart(1_000, 800);
+
+    const response = await complete(videoId);
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ sizeBytes: 800 });
+    const video = await prisma.video.findUniqueOrThrow({
+      where: { id: videoId },
+    });
+    expect(video.sizeBytes).toBe(800n);
+  });
+
+  it('UP-6: completing twice answers the same; resuming after is a conflict', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+
+    const first = await complete(videoId);
+    const second = await complete(videoId);
+
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(200);
+    expect(await second.json()).toEqual(await first.json());
+    expect((await resume(videoId)).status).toBe(409);
+  });
+
+  it('UP-6: a completion retried after a failure past assembly succeeds', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    vi.spyOn(app.get(PrismaService).video, 'updateMany').mockRejectedValueOnce(
+      new Error('connection lost'),
+    );
+
+    expect((await complete(videoId)).status).toBe(500);
+    const retried = await complete(videoId);
+
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({
+      videoId,
+      state: 'UPLOADED',
+      sizeBytes: 1_000,
+    });
+    expect((await head(videoId)).ContentLength).toBe(1_000);
+  });
+
+  it('UP-6: removes the file when the video is deleted during completion', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    vi.spyOn(app.get(PrismaService).video, 'updateMany').mockImplementation(
+      (async () => {
+        await prisma.video.delete({ where: { id: videoId } });
+        return { count: 0 };
+      }) as never,
+    );
+
+    expect((await complete(videoId)).status).toBe(404);
+    await expect(head(videoId)).rejects.toMatchObject({ name: 'NotFound' });
+  });
+
+  it("UP-6: another user's video, an unknown or malformed id, or no sign-in", async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+
+    for (const [id, token, status] of [
+      [videoId, signTestToken({ sub: 'user_other' }), 404],
+      [randomUUID(), signTestToken(), 404],
+      ['not-a-uuid', signTestToken(), 404],
+      [videoId, null, 401],
+    ] as const) {
+      expect((await complete(id, token)).status).toBe(status);
+    }
+  });
+});
+
+describe('stored-size limit on completion (plan #10)', () => {
+  withApp(1_500);
+
+  it('UP-2: rejects a stored file over the limit and removes it and the video', async () => {
+    const videoId = await uploadOnePart(1_000, 2_000);
+
+    const response = await complete(videoId);
+
+    expect(response.status).toBe(400);
+    await expect(head(videoId)).rejects.toMatchObject({ name: 'NotFound' });
+    expect(await prisma.video.count({ where: { id: videoId } })).toBe(0);
+  });
+
+  it('UP-2: accepts a stored file exactly at the limit', async () => {
+    const videoId = await uploadOnePart(1_000, 1_500);
+
+    const response = await complete(videoId);
+
+    expect(response.status).toBe(200);
+    expect((await head(videoId)).ContentLength).toBe(1_500);
   });
 });

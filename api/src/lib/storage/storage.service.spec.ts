@@ -1,6 +1,9 @@
 import {
   AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand,
   ListPartsCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -115,5 +118,60 @@ describe('StorageService', () => {
     const error = Object.assign(new Error('x'), { name: 'AccessDenied' });
     send.mockRejectedValueOnce(error as never);
     await expect(storage.listParts(key, 'up-1')).rejects.toBe(error);
+  });
+
+  it('UP-6: completes a multipart upload with the given parts', async () => {
+    send.mockResolvedValue({} as never);
+
+    await storage.completeMultipartUpload(key, 'up-1', [
+      { partNumber: 1, etag: '"a"' },
+      { partNumber: 2, etag: '"b"' },
+    ]);
+
+    const [command] = send.mock.calls[0] as [CompleteMultipartUploadCommand];
+    expect(command).toBeInstanceOf(CompleteMultipartUploadCommand);
+    expect(command.input).toEqual({
+      Bucket: 'bucket-x',
+      Key: key,
+      UploadId: 'up-1',
+      MultipartUpload: {
+        Parts: [
+          { PartNumber: 1, ETag: '"a"' },
+          { PartNumber: 2, ETag: '"b"' },
+        ],
+      },
+    });
+  });
+
+  it('UP-2: reads the stored size of an object', async () => {
+    send.mockResolvedValue({ ContentLength: 2000 } as never);
+
+    await expect(storage.headObject(key)).resolves.toBe(2000);
+
+    const [command] = send.mock.calls[0] as [HeadObjectCommand];
+    expect(command).toBeInstanceOf(HeadObjectCommand);
+    expect(command.input).toEqual({ Bucket: 'bucket-x', Key: key });
+  });
+
+  it('UP-6: reads no size for a missing object', async () => {
+    send.mockRejectedValueOnce(
+      Object.assign(new Error('x'), { name: 'NotFound' }) as never,
+    );
+    await expect(storage.headObject(key)).resolves.toBeNull();
+  });
+
+  it('UP-2: fails when storage returns no size', async () => {
+    send.mockResolvedValue({} as never);
+    await expect(storage.headObject(key)).rejects.toThrow(/ContentLength/);
+  });
+
+  it('UP-2: deletes an object', async () => {
+    send.mockResolvedValue({} as never);
+
+    await storage.deleteObject(key);
+
+    const [command] = send.mock.calls[0] as [DeleteObjectCommand];
+    expect(command).toBeInstanceOf(DeleteObjectCommand);
+    expect(command.input).toEqual({ Bucket: 'bucket-x', Key: key });
   });
 });

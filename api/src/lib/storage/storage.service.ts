@@ -1,6 +1,9 @@
 import {
   AbortMultipartUploadCommand,
+  CompleteMultipartUploadCommand,
   CreateMultipartUploadCommand,
+  DeleteObjectCommand,
+  HeadObjectCommand,
   ListPartsCommand,
   type S3Client,
   UploadPartCommand,
@@ -22,7 +25,7 @@ export class UploadGoneError extends Error {
   override readonly name = 'UploadGoneError';
 }
 
-/** Object storage for the app's bucket (ADR 0002): multipart uploads. */
+/** Object storage for the app's bucket (ADR 0002): multipart uploads and objects. */
 @Injectable()
 export class StorageService {
   private readonly client: S3Client;
@@ -108,5 +111,44 @@ export class StorageService {
       marker = page.IsTruncated ? page.NextPartNumberMarker : undefined;
     } while (marker);
     return parts;
+  }
+
+  async completeMultipartUpload(
+    key: string,
+    uploadId: string,
+    parts: Pick<StoredPart, 'partNumber' | 'etag'>[],
+  ): Promise<void> {
+    await this.client.send(
+      new CompleteMultipartUploadCommand({
+        Bucket: this.bucket,
+        Key: key,
+        UploadId: uploadId,
+        MultipartUpload: {
+          Parts: parts.map((p) => ({ PartNumber: p.partNumber, ETag: p.etag })),
+        },
+      }),
+    );
+  }
+
+  /** The stored size of an object, in bytes; `null` if there is none. */
+  async headObject(key: string): Promise<number | null> {
+    const head = await this.client
+      .send(new HeadObjectCommand({ Bucket: this.bucket, Key: key }))
+      .catch((error: unknown) => {
+        if (error instanceof Error && error.name === 'NotFound') return null;
+        throw error;
+      });
+    if (head === null) return null;
+    const { ContentLength } = head;
+    if (ContentLength === undefined) {
+      throw new Error('Storage returned no ContentLength');
+    }
+    return ContentLength;
+  }
+
+  async deleteObject(key: string): Promise<void> {
+    await this.client.send(
+      new DeleteObjectCommand({ Bucket: this.bucket, Key: key }),
+    );
   }
 }

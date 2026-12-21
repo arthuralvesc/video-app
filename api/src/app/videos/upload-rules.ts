@@ -10,6 +10,9 @@ export const PART_SIZE = 32 * 1024 * 1024;
  * 64 MiB, within the 100 MB that UP-5 allows; 3 would be 100.7 MB. */
 export const MAX_PARTS_IN_FLIGHT = 2;
 
+/** The stored-size limit checked on completion; tests may lower it (UP-2). */
+export const UPLOAD_LIMIT = Symbol('UPLOAD_LIMIT');
+
 /** Part URLs are issued at the start and stay valid this long. */
 export const PART_URL_TTL_SECONDS = 24 * 60 * 60;
 

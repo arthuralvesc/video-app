@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import {
+  BadRequestException,
   ConflictException,
+  Inject,
   Injectable,
   Logger,
   NotFoundException,
@@ -14,6 +16,7 @@ import {
   MAX_PARTS_IN_FLIGHT,
   PART_SIZE,
   PART_URL_TTL_SECONDS,
+  UPLOAD_LIMIT,
   missingParts,
   type StartUpload,
 } from './upload-rules.js';
@@ -29,7 +32,13 @@ export interface ResumedUpload extends StartedUpload {
   storedParts: { partNumber: number; size: number }[];
 }
 
-/** Opens and resumes a video's multipart upload (ADR 0002). */
+export interface CompletedUpload {
+  videoId: string;
+  state: 'UPLOADED';
+  sizeBytes: number;
+}
+
+/** Opens, resumes and completes a video's multipart upload (ADR 0002). */
 @Injectable()
 export class UploadService {
   private readonly logger = new Logger(UploadService.name);
@@ -37,6 +46,7 @@ export class UploadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    @Inject(UPLOAD_LIMIT) private readonly limit: number,
   ) {}
 
   async start(ownerId: string, input: StartUpload): Promise<StartedUpload> {
@@ -88,19 +98,7 @@ export class UploadService {
   async resume(ownerId: string, id: string): Promise<ResumedUpload> {
     const { sourceKey, sizeBytes, ...video } = await this.ownVideo(ownerId, id);
     const uploadId = this.openUploadId(video);
-    const stored = await this.storage
-      .listParts(sourceKey, uploadId)
-      .catch((error: unknown) => {
-        if (!(error instanceof UploadGoneError)) throw error;
-        // Expired or aborted in storage: the client must start over.
-        this.logger.warn({
-          event: 'upload.gone',
-          videoId: id,
-          stage: 'upload',
-          error: 'NoSuchUpload',
-        });
-        throw new ConflictException('The upload is no longer open');
-      });
+    const stored = await this.storedParts(id, sourceKey, uploadId);
     const missing = missingParts(
       Number(sizeBytes),
       stored.map((p) => p.partNumber),
@@ -112,6 +110,103 @@ export class UploadService {
       storedParts: stored.map(({ partNumber, size }) => ({ partNumber, size })),
       parts: await this.presign(sourceKey, uploadId, missing),
     };
+  }
+
+  /** Assembles the stored parts and checks the real size (UP-2, UP-6). */
+  async complete(ownerId: string, id: string): Promise<CompletedUpload> {
+    const video = await this.ownVideo(ownerId, id);
+    if (video.state === 'UPLOADED') {
+      // A retry after success is harmless.
+      return {
+        videoId: id,
+        state: 'UPLOADED',
+        sizeBytes: Number(video.sizeBytes),
+      };
+    }
+    const { sourceKey } = video;
+    const uploadId = this.openUploadId(video);
+    const size = await this.assemble(
+      id,
+      sourceKey,
+      uploadId,
+      Number(video.sizeBytes),
+    );
+    if (size > this.limit) {
+      await this.storage.deleteObject(sourceKey);
+      await this.prisma.video.deleteMany({ where: { id } });
+      this.logger.warn({
+        event: 'upload.too_large',
+        videoId: id,
+        stage: 'upload',
+      });
+      throw new BadRequestException('The file is too large');
+    }
+
+    const { count } = await this.prisma.video.updateMany({
+      where: { id, state: 'PENDING_UPLOAD' },
+      data: { state: 'UPLOADED', uploadId: null, sizeBytes: BigInt(size) },
+    });
+    if (count === 0) {
+      // Deleted meanwhile (#18): leave no file behind.
+      await this.storage.deleteObject(sourceKey);
+      throw new NotFoundException();
+    }
+    return { videoId: id, state: 'UPLOADED', sizeBytes: size };
+  }
+
+  /** Assembles the stored parts into one object and returns its size.
+   * An earlier attempt may have assembled it and then failed: storage no
+   * longer has the upload, but has the object. */
+  private async assemble(
+    id: string,
+    key: string,
+    uploadId: string,
+    declaredSize: number,
+  ): Promise<number> {
+    const stored = await this.storage
+      .listParts(key, uploadId)
+      .catch((error: unknown) => {
+        if (error instanceof UploadGoneError) return null;
+        throw error;
+      });
+    if (stored === null) {
+      const size = await this.storage.headObject(key);
+      if (size !== null) return size;
+      return this.uploadGone(id);
+    }
+    const missing = missingParts(
+      declaredSize,
+      stored.map((p) => p.partNumber),
+    );
+    if (missing.length > 0) {
+      throw new ConflictException({
+        message: 'Parts are missing',
+        missingParts: missing,
+      });
+    }
+    await this.storage.completeMultipartUpload(key, uploadId, stored);
+    const size = await this.storage.headObject(key);
+    if (size === null) throw new Error('The assembled object is missing');
+    return size;
+  }
+
+  /** The stored parts; 409 once storage no longer has the upload. */
+  private storedParts(id: string, key: string, uploadId: string) {
+    return this.storage.listParts(key, uploadId).catch((error: unknown) => {
+      if (error instanceof UploadGoneError) return this.uploadGone(id);
+      throw error;
+    });
+  }
+
+  /** Expired or aborted in storage: the client must start over. */
+  private uploadGone(id: string): never {
+    this.logger.warn({
+      event: 'upload.gone',
+      videoId: id,
+      stage: 'upload',
+      error: 'NoSuchUpload',
+    });
+    throw new ConflictException('The upload is no longer open');
   }
 
   /** The caller's video; someone else's is not found (AGENTS.md). */

@@ -3,6 +3,7 @@ import {
   Body,
   Controller,
   Get,
+  HttpCode,
   NotFoundException,
   Param,
   ParseUUIDPipe,
@@ -11,6 +12,7 @@ import {
 import { CurrentUser } from '../auth/current-user.decorator.js';
 import {
   UploadService,
+  type CompletedUpload,
   type ResumedUpload,
   type StartedUpload,
 } from './upload.service.js';
@@ -49,5 +51,15 @@ export class VideosController {
     @Param('id', videoId) id: string,
   ): Promise<ResumedUpload> {
     return this.uploads.resume(userId, id);
+  }
+
+  /** Assembles the parts and checks the real size (UP-2, UP-6). */
+  @Post(':id/complete')
+  @HttpCode(200)
+  complete(
+    @CurrentUser() userId: string,
+    @Param('id', videoId) id: string,
+  ): Promise<CompletedUpload> {
+    return this.uploads.complete(userId, id);
   }
 }
