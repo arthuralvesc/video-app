@@ -8,8 +8,15 @@ import {
   Param,
   ParseUUIDPipe,
   Post,
+  Query,
 } from '@nestjs/common';
 import { CurrentUser } from '../auth/current-user.decorator.js';
+import { cursorSchema } from './library-rules.js';
+import {
+  LibraryService,
+  type VideoDetails,
+  type VideoPage,
+} from './library.service.js';
 import {
   UploadService,
   type CompletedUpload,
@@ -25,7 +32,30 @@ const videoId = new ParseUUIDPipe({
 
 @Controller('videos')
 export class VideosController {
-  constructor(private readonly uploads: UploadService) {}
+  constructor(
+    private readonly uploads: UploadService,
+    private readonly library: LibraryService,
+  ) {}
+
+  /** Ready videos and the caller's own, newest first (AC-2, AC-3). */
+  @Get()
+  list(
+    @CurrentUser() userId: string,
+    @Query('cursor') cursor: unknown,
+  ): Promise<VideoPage> {
+    const parsed = cursorSchema.optional().safeParse(cursor);
+    if (!parsed.success) throw new BadRequestException('Invalid cursor');
+    return this.library.list(userId, parsed.data);
+  }
+
+  /** One video's details, if the caller may see it (AC-2, AC-3). */
+  @Get(':id')
+  get(
+    @CurrentUser() userId: string,
+    @Param('id', videoId) id: string,
+  ): Promise<VideoDetails> {
+    return this.library.get(userId, id);
+  }
 
   /** Creates the video and returns a URL for every part (UP-1). */
   @Post()
