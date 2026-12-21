@@ -16,6 +16,7 @@ const settings = loadSettings({
 });
 const OWNER = 'user_owner';
 const OTHER = 'user_other';
+const createdAt = new Date('2026-12-21T10:00:00.123Z');
 
 let app: INestApplication;
 let baseUrl: string;
@@ -93,7 +94,6 @@ describe('GET /videos and GET /videos/:id (plan #11)', () => {
   );
 
   it('AC-2: any user lists and reads a ready video, with only the documented fields', async () => {
-    const createdAt = new Date('2026-12-21T10:00:00.123Z');
     const { id } = await prisma.video.create({
       data: row({
         createdAt,
@@ -124,17 +124,7 @@ describe('GET /videos and GET /videos/:id (plan #11)', () => {
     expect(await details.json()).toEqual(expected);
   });
 
-  it('AC-2: lists the newest video first', async () => {
-    const day = (n: number) =>
-      row({ createdAt: new Date(Date.UTC(2026, 11, n)) });
-    const [oldest, middle, newest] = [day(1), day(2), day(3)];
-    await prisma.video.createMany({ data: [middle, newest, oldest] });
-
-    expect(ids(await list(OTHER))).toEqual([newest.id, middle.id, oldest.id]);
-  });
-
   it('AC-3: pages 51 videos of the same time without repeats or hidden videos', async () => {
-    const createdAt = new Date('2026-12-21T10:00:00.123Z');
     // Someone else's ready videos and the caller's own unready ones.
     const visible = Array.from({ length: 51 }, (_, i) =>
       i % 2
@@ -168,13 +158,14 @@ describe('GET /videos and GET /videos/:id (plan #11)', () => {
     expect(page.nextCursor).toBeNull();
   });
 
-  it('AC-2: paging continues after the video the cursor points to is deleted', async () => {
+  it('AC-2: lists newest first, and continues after the cursor video is deleted', async () => {
     const rows = Array.from({ length: 52 }, (_, i) =>
       row({ createdAt: new Date(Date.UTC(2026, 0, 1, 0, 0, 0, 52 - i)) }),
     );
-    await prisma.video.createMany({ data: rows });
+    await prisma.video.createMany({ data: rows.toReversed() });
 
     const first = await list(OTHER);
+    expect(ids(first)).toEqual(rows.slice(0, 50).map(({ id }) => id));
     await prisma.video.delete({ where: { id: first.videos.at(-1)!.id } });
 
     const second = await list(OTHER, first.nextCursor);

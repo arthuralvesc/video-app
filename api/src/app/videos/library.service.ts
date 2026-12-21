@@ -28,7 +28,6 @@ export interface VideoDetails extends Omit<
   'ownerId' | 'sizeBytes' | 'createdAt'
 > {
   sizeBytes: number;
-  /** ISO 8601. */
   createdAt: string;
   isOwner: boolean;
 }

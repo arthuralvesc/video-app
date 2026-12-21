@@ -1,4 +1,4 @@
-import { PAGE_SIZE, cursorSchema, encodeCursor } from './library-rules.js';
+import { cursorSchema, encodeCursor } from './library-rules.js';
 
 const position = {
   createdAt: new Date('2026-12-21T10:00:00.123Z'),
@@ -7,10 +7,6 @@ const position = {
 const encode = (value: string) => Buffer.from(value).toString('base64url');
 
 describe('library rules', () => {
-  it('AC-2: a page holds 50 videos', () => {
-    expect(PAGE_SIZE).toBe(50);
-  });
-
   it('AC-2: a cursor is URL-safe and decodes to the same position', () => {
     const cursor = encodeCursor(position);
 
