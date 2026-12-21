@@ -1,6 +1,7 @@
 import {
   AbortMultipartUploadCommand,
   CreateMultipartUploadCommand,
+  ListPartsCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
 import { loadSettings } from '../settings/settings.js';
@@ -73,5 +74,37 @@ describe('StorageService', () => {
       Key: key,
       UploadId: 'up-1',
     });
+  });
+
+  it('UP-5: lists every stored part across pages', async () => {
+    send
+      .mockResolvedValueOnce({
+        Parts: [{ PartNumber: 1, Size: 10, ETag: '"a"' }],
+        IsTruncated: true,
+        NextPartNumberMarker: '1',
+      } as never)
+      .mockResolvedValueOnce({
+        Parts: [{ PartNumber: 3, Size: 4, ETag: '"c"' }],
+        IsTruncated: false,
+      } as never);
+
+    await expect(storage.listParts(key, 'up-1')).resolves.toEqual([
+      { partNumber: 1, size: 10, etag: '"a"' },
+      { partNumber: 3, size: 4, etag: '"c"' },
+    ]);
+
+    const inputs = (send.mock.calls as [ListPartsCommand][]).map(
+      ([command]) => command.input,
+    );
+    expect(send.mock.calls[0]![0]).toBeInstanceOf(ListPartsCommand);
+    expect(inputs).toEqual([
+      { Bucket: 'bucket-x', Key: key, UploadId: 'up-1' },
+      {
+        Bucket: 'bucket-x',
+        Key: key,
+        UploadId: 'up-1',
+        PartNumberMarker: '1',
+      },
+    ]);
   });
 });
