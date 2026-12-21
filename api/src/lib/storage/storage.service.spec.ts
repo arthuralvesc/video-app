@@ -93,18 +93,12 @@ describe('StorageService', () => {
       { partNumber: 3, size: 4, etag: '"c"' },
     ]);
 
-    const inputs = (send.mock.calls as [ListPartsCommand][]).map(
-      ([command]) => command.input,
+    const [first, second] = send.mock.calls.map(
+      (args: unknown[]) => args[0] as ListPartsCommand,
     );
-    expect(send.mock.calls[0]![0]).toBeInstanceOf(ListPartsCommand);
-    expect(inputs).toEqual([
-      { Bucket: 'bucket-x', Key: key, UploadId: 'up-1' },
-      {
-        Bucket: 'bucket-x',
-        Key: key,
-        UploadId: 'up-1',
-        PartNumberMarker: '1',
-      },
-    ]);
+    expect(first).toBeInstanceOf(ListPartsCommand);
+    const input = { Bucket: 'bucket-x', Key: key, UploadId: 'up-1' };
+    expect(first!.input).toEqual(input);
+    expect(second!.input).toEqual({ ...input, PartNumberMarker: '1' });
   });
 });

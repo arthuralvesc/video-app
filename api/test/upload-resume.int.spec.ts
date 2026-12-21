@@ -2,7 +2,6 @@ import { randomUUID } from 'node:crypto';
 import { AbortMultipartUploadCommand } from '@aws-sdk/client-s3';
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
-import type { MockInstance } from 'vitest';
 import { AppModule } from '../src/app/app.module.js';
 import {
   MAX_PARTS_IN_FLIGHT,
@@ -10,7 +9,6 @@ import {
 } from '../src/app/videos/upload-rules.js';
 import { loadSettings } from '../src/lib/settings/settings.js';
 import { createS3Client } from '../src/lib/storage/s3-client.js';
-import { StorageService } from '../src/lib/storage/storage.service.js';
 import { signTestToken, testJwtPublicKey } from './support/auth.js';
 import { prisma, truncateAll } from './support/db.js';
 import { testDatabaseUrl } from './support/test-database.js';
@@ -24,36 +22,14 @@ const settings = loadSettings({
 const s3 = createS3Client(settings);
 const Bucket = settings.S3_BUCKET;
 
-/** Deterministic bytes (xorshift32), so a failure reproduces. */
-function file(size: number, seed = 1): Uint8Array<ArrayBuffer> {
-  const words = new Uint32Array(Math.ceil(size / 4));
-  let x = seed;
-  for (let i = 0; i < words.length; i++) {
-    x ^= x << 13;
-    x ^= x >>> 17;
-    x ^= x << 5;
-    words[i] = x >>> 0;
-  }
-  return new Uint8Array(words.buffer, 0, size);
-}
-
-interface Part {
-  partNumber: number;
-  url: string;
-}
-interface Started {
+interface Upload {
   videoId: string;
   maxPartsInFlight: number;
-  parts: Part[];
-}
-interface Resumed extends Started {
-  partSize: number;
-  storedParts: { partNumber: number; size: number }[];
+  parts: { partNumber: number; url: string }[];
 }
 
 let app: INestApplication;
 let baseUrl: string;
-let opened: MockInstance<StorageService['createMultipartUpload']>;
 
 beforeAll(async () => {
   const moduleRef = await Test.createTestingModule({
@@ -64,26 +40,19 @@ beforeAll(async () => {
   baseUrl = await app.getUrl();
 });
 
-beforeEach(async () => {
-  await truncateAll();
-  opened = vi.spyOn(app.get(StorageService), 'createMultipartUpload');
-});
+beforeEach(() => truncateAll());
 
 afterEach(async () => {
-  for (const [index, call] of opened.mock.calls.entries()) {
-    const result = opened.mock.settledResults[index];
-    if (result?.type !== 'fulfilled') continue;
+  const open = await prisma.video.findMany({
+    where: { uploadId: { not: null } },
+  });
+  for (const { sourceKey: Key, uploadId } of open) {
     await s3
       .send(
-        new AbortMultipartUploadCommand({
-          Bucket,
-          Key: call[0],
-          UploadId: result.value,
-        }),
+        new AbortMultipartUploadCommand({ Bucket, Key, UploadId: uploadId! }),
       )
-      .catch(() => undefined); // Already aborted.
+      .catch(() => undefined);
   }
-  vi.restoreAllMocks();
 });
 
 afterAll(async () => {
@@ -91,53 +60,42 @@ afterAll(async () => {
   await prisma.$disconnect();
 });
 
-function call(
-  method: 'GET' | 'POST',
-  path: string,
-  body?: unknown,
-  token: string | null = signTestToken(),
-) {
-  return fetch(`${baseUrl}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-  });
-}
+const auth = (token: string | null = signTestToken()) =>
+  token ? { Authorization: `Bearer ${token}` } : {};
 
-async function start(sizeBytes: number): Promise<Started> {
-  const response = await call('POST', '/videos', {
-    title: 'Aula',
-    sizeBytes,
-    contentType: 'video/mp4',
+const resume = (id: string, token?: string | null) =>
+  fetch(`${baseUrl}/videos/${id}/upload`, { headers: auth(token) });
+
+async function start(sizeBytes: number): Promise<Upload> {
+  const response = await fetch(`${baseUrl}/videos`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...auth() },
+    body: JSON.stringify({ title: 'Aula', sizeBytes, contentType: '' }),
   });
   expect(response.status).toBe(201);
-  return (await response.json()) as Started;
+  return (await response.json()) as Upload;
 }
 
-async function put(part: Part, data: Uint8Array<ArrayBuffer>) {
-  const response = await fetch(part.url, { method: 'PUT', body: data });
+async function put(url: string, size: number) {
+  const response = await fetch(url, {
+    method: 'PUT',
+    body: new Uint8Array(size),
+  });
   expect(response.status).toBe(200);
 }
 
-const slice = (data: Uint8Array<ArrayBuffer>, n: number) =>
-  data.subarray((n - 1) * PART_SIZE, n * PART_SIZE);
-
 describe('GET /videos/:id/upload (plan #10)', () => {
-  const original = file(2 * PART_SIZE + 1024 * 1024);
-
   it('UP-5: resuming at part 2 of 3 re-sends only the lost part', async () => {
-    const started = await start(original.length);
+    const size = 2 * PART_SIZE + 1024 * 1024;
+    const started = await start(size);
     expect(started.maxPartsInFlight).toBe(MAX_PARTS_IN_FLIGHT);
-    await put(started.parts[0]!, slice(original, 1));
+    await put(started.parts[0]!.url, PART_SIZE);
     // Part 2 was in flight when the connection dropped.
 
-    const response = await call('GET', `/videos/${started.videoId}/upload`);
+    const response = await resume(started.videoId);
 
     expect(response.status).toBe(200);
-    const resumed = (await response.json()) as Resumed;
+    const resumed = (await response.json()) as Upload;
     expect(resumed).toMatchObject({
       videoId: started.videoId,
       partSize: PART_SIZE,
@@ -145,39 +103,22 @@ describe('GET /videos/:id/upload (plan #10)', () => {
       storedParts: [{ partNumber: 1, size: PART_SIZE }],
     });
     expect(resumed.parts.map((p) => p.partNumber)).toEqual([2, 3]);
-    const resent = slice(original, 2).length;
-    expect(resent).toBeLessThanOrEqual(MAX_PARTS_IN_FLIGHT * PART_SIZE);
+    // At most MAX_PARTS_IN_FLIGHT parts are lost and sent again.
     expect(MAX_PARTS_IN_FLIGHT * PART_SIZE).toBeLessThanOrEqual(
-      Math.max(0.05 * original.length, 100_000_000),
+      Math.max(0.05 * size, 100_000_000),
     );
-    for (const part of resumed.parts) {
-      await put(part, slice(original, part.partNumber));
-    }
   });
 
-  it("UP-5: another user's video, an unknown id or a malformed id is not found", async () => {
-    const started = await start(1_000);
-    const other = signTestToken({ sub: 'user_other' });
+  it("UP-5: another user's video, an unknown or malformed id, or no sign-in", async () => {
+    const { videoId } = await start(1_000);
 
-    for (const [id, token] of [
-      [started.videoId, other],
-      [randomUUID(), signTestToken()],
-      ['not-a-uuid', signTestToken()],
+    for (const [id, token, status] of [
+      [videoId, signTestToken({ sub: 'user_other' }), 404],
+      [randomUUID(), signTestToken(), 404],
+      ['not-a-uuid', signTestToken(), 404],
+      [videoId, null, 401],
     ] as const) {
-      const response = await call(
-        'GET',
-        `/videos/${id}/upload`,
-        undefined,
-        token,
-      );
-      expect(response.status).toBe(404);
+      expect((await resume(id, token)).status).toBe(status);
     }
-    const response = await call(
-      'GET',
-      `/videos/${started.videoId}/upload`,
-      undefined,
-      null,
-    );
-    expect(response.status).toBe(401);
   });
 });

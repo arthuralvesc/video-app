@@ -12,7 +12,6 @@ import {
   PART_SIZE,
   PART_URL_TTL_SECONDS,
   missingParts,
-  partCount,
   type StartUpload,
 } from './upload-rules.js';
 
@@ -73,15 +72,12 @@ export class UploadService {
       throw error;
     }
 
-    const numbers = Array.from(
-      { length: partCount(input.sizeBytes) },
-      (_, i) => i + 1,
-    );
+    const parts = missingParts(input.sizeBytes, []); // All of them.
     return {
       videoId: id,
       partSize: PART_SIZE,
       maxPartsInFlight: MAX_PARTS_IN_FLIGHT,
-      parts: await this.presign(key, uploadId, numbers),
+      parts: await this.presign(key, uploadId, parts),
     };
   }
 
