@@ -109,6 +109,24 @@ describe('GET /videos/:id/upload (plan #10)', () => {
     );
   });
 
+  it('UP-5: resuming an upload that storage no longer has returns 409', async () => {
+    const { videoId } = await start(1_000);
+    const video = await prisma.video.findUniqueOrThrow({
+      where: { id: videoId },
+    });
+    // Expired after 7 days, or aborted.
+    await s3.send(
+      new AbortMultipartUploadCommand({
+        Bucket,
+        Key: video.sourceKey,
+        UploadId: video.uploadId!,
+      }),
+    );
+
+    expect((await resume(videoId)).status).toBe(409);
+    expect((await resume(videoId)).status).toBe(409);
+  });
+
   it("UP-5: another user's video, an unknown or malformed id, or no sign-in", async () => {
     const { videoId } = await start(1_000);
 
