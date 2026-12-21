@@ -5,7 +5,7 @@ import {
   S3Client,
 } from '@aws-sdk/client-s3';
 import { loadSettings } from '../settings/settings.js';
-import { StorageService } from './storage.service.js';
+import { StorageService, UploadGoneError } from './storage.service.js';
 
 const settings = loadSettings({ NODE_ENV: 'test', S3_BUCKET: 'bucket-x' });
 const key = 'videos/abc/original';
@@ -100,5 +100,20 @@ describe('StorageService', () => {
     const input = { Bucket: 'bucket-x', Key: key, UploadId: 'up-1' };
     expect(first!.input).toEqual(input);
     expect(second!.input).toEqual({ ...input, PartNumberMarker: '1' });
+  });
+
+  it('UP-5: listParts reports a missing upload as UploadGoneError', async () => {
+    send.mockRejectedValueOnce(
+      Object.assign(new Error('gone'), { name: 'NoSuchUpload' }) as never,
+    );
+    await expect(storage.listParts(key, 'up-1')).rejects.toBeInstanceOf(
+      UploadGoneError,
+    );
+  });
+
+  it('UP-5: listParts passes other errors through', async () => {
+    const error = Object.assign(new Error('x'), { name: 'AccessDenied' });
+    send.mockRejectedValueOnce(error as never);
+    await expect(storage.listParts(key, 'up-1')).rejects.toBe(error);
   });
 });

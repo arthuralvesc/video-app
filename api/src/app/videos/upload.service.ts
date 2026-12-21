@@ -6,7 +6,10 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service.js';
-import { StorageService } from '../../lib/storage/storage.service.js';
+import {
+  StorageService,
+  UploadGoneError,
+} from '../../lib/storage/storage.service.js';
 import {
   MAX_PARTS_IN_FLIGHT,
   PART_SIZE,
@@ -85,7 +88,19 @@ export class UploadService {
   async resume(ownerId: string, id: string): Promise<ResumedUpload> {
     const { sourceKey, sizeBytes, ...video } = await this.ownVideo(ownerId, id);
     const uploadId = this.openUploadId(video);
-    const stored = await this.storage.listParts(sourceKey, uploadId);
+    const stored = await this.storage
+      .listParts(sourceKey, uploadId)
+      .catch((error: unknown) => {
+        if (!(error instanceof UploadGoneError)) throw error;
+        // Expired or aborted in storage: the client must start over.
+        this.logger.warn({
+          event: 'upload.gone',
+          videoId: id,
+          stage: 'upload',
+          error: 'NoSuchUpload',
+        });
+        throw new ConflictException('The upload is no longer open');
+      });
     const missing = missingParts(
       Number(sizeBytes),
       stored.map((p) => p.partNumber),

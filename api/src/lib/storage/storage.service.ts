@@ -17,6 +17,11 @@ export interface StoredPart {
   etag: string;
 }
 
+/** The multipart upload no longer exists: expired, aborted or completed. */
+export class UploadGoneError extends Error {
+  override readonly name = 'UploadGoneError';
+}
+
 /** Object storage for the app's bucket (ADR 0002): multipart uploads. */
 @Injectable()
 export class StorageService {
@@ -78,14 +83,21 @@ export class StorageService {
     const parts: StoredPart[] = [];
     let marker: string | undefined;
     do {
-      const page = await this.client.send(
-        new ListPartsCommand({
-          Bucket: this.bucket,
-          Key: key,
-          UploadId: uploadId,
-          ...(marker ? { PartNumberMarker: marker } : {}),
-        }),
-      );
+      const page = await this.client
+        .send(
+          new ListPartsCommand({
+            Bucket: this.bucket,
+            Key: key,
+            UploadId: uploadId,
+            ...(marker ? { PartNumberMarker: marker } : {}),
+          }),
+        )
+        .catch((error: unknown) => {
+          if (error instanceof Error && error.name === 'NoSuchUpload') {
+            throw new UploadGoneError(error.name, { cause: error });
+          }
+          throw error;
+        });
       for (const part of page.Parts ?? []) {
         parts.push({
           partNumber: part.PartNumber!,
