@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { storableText, titleSchema } from './upload-rules.js';
 
 /** Videos per page of `GET /videos`. */
 export const PAGE_SIZE = 50;
@@ -35,3 +36,18 @@ export const cursorSchema = z
     createdAt: new Date(time),
     id,
   }));
+
+/** The body of `PATCH /videos/:id`: one or both fields, and nothing else
+ * (AC-5). An empty description is stored as `null`. */
+export const editVideoSchema = z
+  .strictObject({
+    title: titleSchema.optional(),
+    description: storableText
+      .trim()
+      .max(1000)
+      .transform((text) => text || null)
+      .optional(),
+  })
+  .refine((changes) => Object.keys(changes).length > 0, 'Nothing to edit');
+
+export type EditVideo = z.infer<typeof editVideoSchema>;
