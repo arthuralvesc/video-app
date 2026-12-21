@@ -153,6 +153,13 @@ describe('StorageService', () => {
     expect(command.input).toEqual({ Bucket: 'bucket-x', Key: key });
   });
 
+  it('UP-6: reads no size for a missing object', async () => {
+    send.mockRejectedValueOnce(
+      Object.assign(new Error('x'), { name: 'NotFound' }) as never,
+    );
+    await expect(storage.headObject(key)).resolves.toBeNull();
+  });
+
   it('UP-2: fails when storage returns no size', async () => {
     send.mockResolvedValue({} as never);
     await expect(storage.headObject(key)).rejects.toThrow(/ContentLength/);

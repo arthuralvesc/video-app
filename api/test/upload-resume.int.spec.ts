@@ -300,6 +300,24 @@ describe('POST /videos/:id/complete (plan #10)', () => {
     expect((await resume(videoId)).status).toBe(409);
   });
 
+  it('UP-6: a completion retried after a failure past assembly succeeds', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    vi.spyOn(app.get(PrismaService).video, 'updateMany').mockRejectedValueOnce(
+      new Error('connection lost'),
+    );
+
+    expect((await complete(videoId)).status).toBe(500);
+    const retried = await complete(videoId);
+
+    expect(retried.status).toBe(200);
+    expect(await retried.json()).toEqual({
+      videoId,
+      state: 'UPLOADED',
+      sizeBytes: 1_000,
+    });
+    expect((await head(videoId)).ContentLength).toBe(1_000);
+  });
+
   it('UP-6: removes the file when the video is deleted during completion', async () => {
     const videoId = await uploadOnePart(1_000, 1_000);
     vi.spyOn(app.get(PrismaService).video, 'updateMany').mockImplementation(
