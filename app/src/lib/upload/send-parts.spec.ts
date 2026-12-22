@@ -100,11 +100,19 @@ describe('sendParts', () => {
     expect(await requested(60_000)).toHaveLength(5);
   });
 
-  it('UP-5: a 403 is not retried', async () => {
-    const result = send();
-    FakeXhr.sent[0]!.respond(403);
+  it.each([500, 503])('UP-5: a %i is retried after 1 s', async (status) => {
+    void send();
+    FakeXhr.sent[0]!.respond(status);
 
-    await expect(result).resolves.toMatchObject({ status: 403 });
+    expect(await requested(999)).toEqual(['/1', '/2']);
+    expect(await requested(1)).toEqual(['/1', '/2', '/1']);
+  });
+
+  it.each([400, 403, 499])('UP-5: a %i is not retried', async (status) => {
+    const result = send();
+    FakeXhr.sent[0]!.respond(status);
+
+    await expect(result).resolves.toMatchObject({ status });
     expect(await requested(60_000)).toHaveLength(2);
   });
 
