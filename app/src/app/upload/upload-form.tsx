@@ -138,7 +138,8 @@ function UploadForm({
     };
   }, [videoId, getToken]);
 
-  useEffect(() => {
+  // A layout effect, so the question is off before the outcome is painted.
+  useLayoutEffect(() => {
     if (view !== 'uploading') return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
