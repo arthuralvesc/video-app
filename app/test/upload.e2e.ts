@@ -119,8 +119,35 @@ test('UP-5: Back and Forward return to the upload that was started, not to an em
   await page.unroute(parts);
   await sameFile.setInputFiles(path);
   await expect(page.getByText('Upload complete')).toBeVisible();
-  await page.getByRole('link', { name: 'Go to the library' }).click();
+  await page.getByRole('link', { name: 'Back to library' }).click();
   await expect(uploadLink).toBeVisible();
   await page.goBack();
   await expect(page.getByText('This upload is already finished')).toBeVisible();
+});
+
+test('UP-5: going back to the library while uploading asks first, and the upload can be resumed', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  const path = await videoFile(testInfo, MIB);
+  // Never answered, so the upload stays in progress.
+  await page.route(/[?&]partNumber=/, () => {});
+  await chooseVideo(page, path);
+  await pressUpload(page);
+  const progress = page.getByRole('progressbar');
+  await expect(progress).toBeVisible();
+  const id = new URL(page.url()).searchParams.get('video');
+  const back = page.getByRole('link', { name: 'Back to library' });
+
+  page.once('dialog', (dialog) => void dialog.dismiss());
+  await back.click();
+  await expect(progress).toBeVisible();
+
+  page.once('dialog', (dialog) => void dialog.accept());
+  await back.click();
+  await expect(page.getByRole('heading', { name: 'Library' })).toBeVisible();
+  await page.locator(`a[href="/upload?video=${id}"]`).click();
+  await expect(
+    page.getByLabel('Choose the same file to continue'),
+  ).toBeVisible();
 });

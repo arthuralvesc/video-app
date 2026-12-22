@@ -7,6 +7,8 @@ import {
   screen,
   waitFor,
 } from '@testing-library/react';
+import { RouterContext } from 'next/dist/shared/lib/router-context.shared-runtime';
+import type { NextRouter } from 'next/router';
 import { FakeXhr } from '@/lib/upload/fake-xhr';
 import UploadPage from './page';
 
@@ -40,6 +42,10 @@ const video = {
 };
 const fetchMock = vi.fn<typeof fetch>();
 
+/** Without a router, Next's Link ignores clicks. */
+const push = vi.fn();
+const router = { push, prefetch: () => Promise.resolve() };
+
 /** The API's answers, in order. */
 function answer(...answers: [status: number, body?: unknown][]) {
   for (const [status, body = {}] of answers)
@@ -53,10 +59,16 @@ const calls = () =>
   );
 
 const open = async (video?: string | string[]) =>
-  render(await UploadPage({ searchParams: Promise.resolve({ video }) }));
+  render(
+    <RouterContext value={router as unknown as NextRouter}>
+      {await UploadPage({ searchParams: Promise.resolve({ video }) })}
+    </RouterContext>,
+  );
 
 const button = (name: string) =>
   screen.getByRole<HTMLButtonElement>('button', { name });
+
+const backLink = () => screen.getByRole('link', { name: 'Back to library' });
 
 const choose = (chosen = file) =>
   fireEvent.change(screen.getByLabelText(/file/i), {
@@ -90,6 +102,7 @@ function warnsBeforeLeaving() {
 
 beforeEach(() => {
   fetchMock.mockReset();
+  push.mockReset();
   vi.stubGlobal('fetch', fetchMock);
   FakeXhr.install();
   vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -154,8 +167,6 @@ describe('a new upload', () => {
     answer([200, { videoId: id, state: 'UPLOADED', sizeBytes: file.size }]);
     respond(200, 200);
     expect(await screen.findByText('Upload complete')).toBeDefined();
-    const library = screen.getByRole('link', { name: /library/i });
-    expect(library.getAttribute('href')).toBe('/');
     expect(warnsBeforeLeaving()).toBe(false);
     expect(calls()).toEqual(['POST /videos', `POST /videos/${id}/complete`]);
   });
@@ -224,6 +235,63 @@ describe('leaving the page', () => {
     await waitFor(() => expect(console.error).toHaveBeenCalled());
     expect(FakeXhr.sent).toHaveLength(0);
     expect(window.location.search).toBe('');
+  });
+});
+
+describe('Back to library', () => {
+  /** Clicks the link, answering the question if there is one. */
+  function goBack(leave = false) {
+    const confirm = vi.spyOn(window, 'confirm').mockReturnValue(leave);
+    fireEvent.click(backLink());
+    return confirm;
+  }
+
+  it.each([
+    ['no video', undefined, []],
+    ['an unfinished upload', id, [200, video]],
+    ['a finished upload', id, [200, { ...video, state: 'READY' }]],
+    ['an unknown video', id, [404]],
+    ['a failure', id, [500]],
+  ] as const)(
+    'UP-5: with %s, goes to the library without asking',
+    async (_, videoId, reply) => {
+      if (reply.length) answer([...reply]);
+      await open(videoId);
+      expect(backLink().getAttribute('href')).toBe('/');
+      await waitFor(() => expect(screen.queryByText('Loading…')).toBeNull());
+      expect(goBack()).not.toHaveBeenCalled();
+      expect(push).toHaveBeenCalledOnce();
+      expect(push.mock.calls[0]![0]).toBe('/');
+    },
+  );
+
+  it.each([
+    ['is interrupted', [200, 403], [], /interrupted/i],
+    ['completes', [200, 200], [[200]], 'Upload complete'],
+    ['is too large', [200, 200], [[400]], /larger than 10 GB/],
+  ] as const)(
+    'UP-5: once the upload %s, goes to the library without asking',
+    async (_, storage, api, message) => {
+      await start();
+      answer(...api.map(([status]): [number] => [status]));
+      respond(...storage);
+      await screen.findByText(message);
+      expect(goBack()).not.toHaveBeenCalled();
+      expect(push).toHaveBeenCalledOnce();
+    },
+  );
+
+  it('UP-5: while uploading, asks first, and staying keeps the upload going', async () => {
+    await start();
+    await screen.findByRole('progressbar');
+    expect(goBack(false)).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/upload will stop.*resume.*within 7 days/),
+    );
+    expect(push).not.toHaveBeenCalled();
+    expect(FakeXhr.sent.map((xhr) => xhr.aborted)).toEqual([false, false]);
+
+    goBack(true);
+    expect(push).toHaveBeenCalledOnce();
   });
 });
 
