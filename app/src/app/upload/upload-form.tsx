@@ -51,10 +51,13 @@ type Video = {
  * route. */
 const idFormat = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 
+const leaveQuestion =
+  'Leave this page? The upload will stop. You can resume it from the library within 7 days.';
+
 const buttonClass =
   'rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50';
 
-/** The upload form for the video in the address. Going Back or Forward to an
+/** The upload page for the video in the address. Going Back or Forward to an
  * upload started here, Next renders /upload as it first was, without the ID.
  * So without an ID, the address is read, but only on mount: following it would
  * remount the form, and abort the upload, when the form itself adds the ID. A
@@ -62,17 +65,41 @@ const buttonClass =
  * before painting. */
 export function UploadFromAddress({ videoId }: { videoId?: string }) {
   const [id, setId] = useState(videoId);
+  const [uploading, setUploading] = useState(false);
   useLayoutEffect(() => {
     if (videoId !== undefined) return;
     const params = new URLSearchParams(window.location.search);
     // Like the page, turns a repeated `video` into one invalid ID.
     if (params.has('video')) setId(params.getAll('video').toString());
   }, [videoId]);
-  return <UploadForm key={id} videoId={id} />;
+  return (
+    <>
+      <Link
+        href="/"
+        className="text-blue-600 underline"
+        // `beforeunload` doesn't fire for links inside the app.
+        onNavigate={(event) => {
+          if (uploading && !window.confirm(leaveQuestion))
+            event.preventDefault();
+        }}
+      >
+        Back to library
+      </Link>
+      <h1 className="mt-4 mb-6 text-2xl font-semibold">Upload video</h1>
+      <UploadForm key={id} videoId={id} onUploading={setUploading} />
+    </>
+  );
 }
 
 /** Uploads one file at a time; the API makes every decision (ADR 0008). */
-function UploadForm({ videoId }: { videoId?: string }) {
+function UploadForm({
+  videoId,
+  onUploading,
+}: {
+  videoId?: string;
+  /** Told when leaving starts or stops interrupting an upload. */
+  onUploading: (uploading: boolean) => void;
+}) {
   const { getToken } = useAuth();
   const [view, setView] = useState<View>(() => {
     if (videoId === undefined) return 'form';
@@ -115,8 +142,12 @@ function UploadForm({ videoId }: { videoId?: string }) {
     if (view !== 'uploading') return;
     const warn = (event: BeforeUnloadEvent) => event.preventDefault();
     window.addEventListener('beforeunload', warn);
-    return () => window.removeEventListener('beforeunload', warn);
-  }, [view]);
+    onUploading(true);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+      onUploading(false);
+    };
+  }, [view, onUploading]);
 
   /** Starts an upload, or resumes the one with this ID, and completes it. */
   async function upload(file: File, id?: string) {
@@ -200,14 +231,7 @@ function UploadForm({ videoId }: { videoId?: string }) {
         </>
       );
     case 'complete':
-      return (
-        <>
-          <p role="status">Upload complete</p>
-          <Link href="/" className="text-blue-600 underline">
-            Go to the library
-          </Link>
-        </>
-      );
+      return <p role="status">Upload complete</p>;
     case 'tooLarge':
       return <Alert>The file is larger than 10 GB</Alert>;
     case 'expired':
