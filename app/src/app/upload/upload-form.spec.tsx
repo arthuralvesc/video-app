@@ -337,6 +337,23 @@ describe('opening /upload?video=<id>', () => {
     ]);
   });
 
+  // Going Back or Forward to an upload started here: Next still renders
+  // /upload, without the ID.
+  it.each([
+    [id, 'Choose the same file to continue', 1],
+    ['..', 'Upload not found', 0],
+  ])(
+    'UP-5: with only the address naming the video %s, shows "%s"',
+    async (inAddress, message, requests) => {
+      answer([200, video]);
+      window.history.replaceState(null, '', `/upload?video=${inAddress}`);
+      await open();
+      expect(await screen.findByText(message)).toBeDefined();
+      expect(screen.queryByRole('button', { name: 'Upload' })).toBeNull();
+      expect(calls()).toHaveLength(requests);
+    },
+  );
+
   it('UP-5: refuses a file of another size and sends nothing', async () => {
     answer([200, video]);
     await open(id);
