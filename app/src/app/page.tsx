@@ -30,8 +30,30 @@ const fetchPage = (getToken: GetToken, cursor?: string) =>
     getToken,
   );
 
-/** Every ready video and the user's own, newest first (AC-2). */
+const loading = <p className="text-gray-500">Loading…</p>;
+
 export default function LibraryPage() {
+  /** Undefined until Clerk has loaded. */
+  const { userId } = useAuth();
+  return (
+    <main className="mx-auto max-w-4xl p-8">
+      <div className="mb-6 flex items-center justify-between">
+        <h1 className="text-2xl font-semibold">Library</h1>
+        <Link
+          href="/upload"
+          className="rounded bg-blue-600 px-4 py-2 text-white"
+        >
+          Upload video
+        </Link>
+      </div>
+      {/* A new key drops the previous user's videos and late answers (US-6). */}
+      {userId ? <VideoList key={userId} /> : loading}
+    </main>
+  );
+}
+
+/** Every ready video and the user's own, newest first (AC-2). */
+function VideoList() {
   const { getToken } = useAuth();
   /** The pages loaded so far, as one. */
   const [library, setLibrary] = useState<VideoPage>();
@@ -77,17 +99,8 @@ export default function LibraryPage() {
 
   const cursor = library?.nextCursor;
   return (
-    <main className="mx-auto max-w-4xl p-8">
-      <div className="mb-6 flex items-center justify-between">
-        <h1 className="text-2xl font-semibold">Library</h1>
-        <Link
-          href="/upload"
-          className="rounded bg-blue-600 px-4 py-2 text-white"
-        >
-          Upload video
-        </Link>
-      </div>
-      {!library && failures === 0 && <p className="text-gray-500">Loading…</p>}
+    <>
+      {!library && failures === 0 && loading}
       {!library && failures > 0 && (
         <p role="alert" className="text-red-600">
           Could not load your library. Refresh the page to try again.
@@ -120,7 +133,7 @@ export default function LibraryPage() {
           </button>
         </div>
       )}
-    </main>
+    </>
   );
 }
 
