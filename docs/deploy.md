@@ -60,7 +60,7 @@ bash scripts/smoke.sh https://api-production-xxxx.up.railway.app https://<name>.
 
 It checks `/health` is 200, `/me` without a token is 401, and the CORS preflight allows the web origin and refuses another. CI runs the same script against the image it builds.
 
-By hand, once: sign in on the web as the e2e test user, see "No videos yet" (`/me` returned 200), and check that a presigned PUT from the web origin to R2 returns `ETag`, then delete the object.
+By hand, once: sign in on the web as the e2e test user, see the library load (`GET /videos` returned 200; it lists every ready video, so it may not be empty), and check that a presigned PUT from the web origin to R2 returns `ETag`, then delete the object.
 
 ## Moving to a Clerk production instance
 
