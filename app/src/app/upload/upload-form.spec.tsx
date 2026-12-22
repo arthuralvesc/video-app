@@ -248,6 +248,25 @@ describe('an interrupted upload', () => {
     expect(await screen.findByText('Upload complete')).toBeDefined();
   });
 
+  it('UP-5: the log counts each Resume as another attempt', async () => {
+    await interrupt();
+    for (const failures of [2, 3]) {
+      answer([500]);
+      resume();
+      await waitFor(() =>
+        expect(console.error).toHaveBeenCalledTimes(failures),
+      );
+      await screen.findByText(/interrupted/i);
+    }
+    expect(
+      vi.mocked(console.error).mock.calls.map(([, entry]) => entry),
+    ).toMatchObject([
+      { stage: 'send', attempt: 1 },
+      { stage: 'resume', attempt: 2 },
+      { stage: 'resume', attempt: 3 },
+    ]);
+  });
+
   it('UP-5: a 409 on Resume says the upload expired and links to a new one', async () => {
     await interrupt();
     answer([409]);
