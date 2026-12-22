@@ -213,11 +213,16 @@ export function UploadForm({ videoId }: { videoId?: string }) {
     default:
       return (
         <form onSubmit={submit} className="flex flex-col gap-4">
-          <FileInput label="Video file" onChoose={chooseFile} />
+          <FileInput
+            label="Video file"
+            onChoose={chooseFile}
+            disabled={view === 'starting'}
+          />
           <label className="flex flex-col gap-1">
             Title
             <input
               value={title}
+              disabled={view === 'starting'}
               onChange={(event) => setTitle(event.target.value)}
               className="rounded border px-3 py-2"
             />
@@ -285,9 +290,11 @@ function Alert({ children }: { children: ReactNode }) {
 function FileInput({
   label,
   onChoose,
+  disabled,
 }: {
   label: string;
   onChoose: (file?: File) => void;
+  disabled?: boolean;
 }) {
   return (
     <label className="flex flex-col gap-1">
@@ -295,6 +302,7 @@ function FileInput({
       <input
         type="file"
         accept="video/*,.mkv"
+        disabled={disabled}
         onChange={(event) => onChoose(event.target.files?.[0])}
       />
     </label>
