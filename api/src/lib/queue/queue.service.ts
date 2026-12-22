@@ -24,6 +24,8 @@ export class QueueService implements OnModuleDestroy {
   readonly boss: PgBoss;
   private readonly logger = new Logger(QueueService.name);
   private starting: Promise<void> | undefined;
+  /** Settles, and never rejects, when the last requested start or stop ends. */
+  private lastTurn: Promise<void> = Promise.resolve();
 
   constructor(
     @Inject(SETTINGS) settings: Settings,
@@ -51,10 +53,12 @@ export class QueueService implements OnModuleDestroy {
   /** Starts pg-boss and sets up the queues. Calls share one start until it fails or stops. */
   ready(): Promise<void> {
     if (!this.starting) {
-      const starting = this.start().catch((error: unknown) => {
-        if (this.starting === starting) this.starting = undefined;
-        throw error;
-      });
+      const starting = this.inTurn(() => this.start()).catch(
+        (error: unknown) => {
+          if (this.starting === starting) this.starting = undefined;
+          throw error;
+        },
+      );
       this.starting = starting;
     }
     return this.starting;
@@ -70,14 +74,21 @@ export class QueueService implements OnModuleDestroy {
     if (!id) throw new Error(`pg-boss returned no job ID for ${queue}`);
   }
 
-  /** Closes pg-boss's connections. A `ready()` during the stop waits for it. */
+  /** Closes pg-boss's connections, after any start or stop requested before it. */
   async stop(options?: StopOptions): Promise<void> {
     this.starting = undefined;
-    await this.boss.stop(options);
+    await this.inTurn(() => this.boss.stop(options));
   }
 
   async onModuleDestroy(): Promise<void> {
     await this.stop();
+  }
+
+  /** pg-boss breaks if it stops while `start()` is still setting up the queues. */
+  private inTurn(step: () => Promise<void>): Promise<void> {
+    const turn = this.lastTurn.then(step);
+    this.lastTurn = turn.catch(() => {});
+    return turn;
   }
 
   private async start(): Promise<void> {
