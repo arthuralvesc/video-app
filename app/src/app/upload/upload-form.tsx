@@ -68,6 +68,8 @@ export function UploadForm({ videoId }: { videoId?: string }) {
   /** Only completing is left, so Resume must not ask for the parts again. */
   const [allSent, setAllSent] = useState(false);
   const running = useRef<AbortController>(null);
+  /** For the logs: 1, plus one for each press of Resume. */
+  const attempt = useRef(1);
 
   // Leaving the page only interrupts the upload.
   useEffect(() => () => running.current?.abort(), []);
@@ -122,7 +124,7 @@ export function UploadForm({ videoId }: { videoId?: string }) {
       await completeUpload({ ...sending, videoId: id, getToken });
       setView('complete');
     } catch (error) {
-      logFailure(stage, id, error);
+      logFailure(stage, id, error, attempt.current);
       if (signal.aborted) return;
       // After a 409, only resuming tells whether the upload has expired.
       setAllSent(stage === 'complete' && statusOf(error) !== 409);
@@ -140,6 +142,11 @@ export function UploadForm({ videoId }: { videoId?: string }) {
     setFile(chosen);
     if (chosen.size === video?.sizeBytes) void upload(chosen, id);
     else setView('wrongFile');
+  }
+
+  function resume() {
+    attempt.current += 1;
+    if (file) void upload(file, id);
   }
 
   function submit(event: SubmitEvent) {
@@ -169,11 +176,7 @@ export function UploadForm({ videoId }: { videoId?: string }) {
       return (
         <>
           <Alert>The upload was interrupted.</Alert>
-          <button
-            type="button"
-            className={buttonClass}
-            onClick={() => file && void upload(file, id)}
-          >
+          <button type="button" className={buttonClass} onClick={resume}>
             Resume
           </button>
         </>
