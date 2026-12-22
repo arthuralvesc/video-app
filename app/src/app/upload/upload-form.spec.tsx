@@ -125,6 +125,19 @@ describe('a new upload', () => {
     expect(fetchMock.mock.calls[0]![1]?.body).toContain('"My title"');
   });
 
+  it('UP-1: the file and the title cannot change while the upload starts', async () => {
+    fetchMock.mockReturnValueOnce(new Promise(() => {}));
+    await open();
+    choose();
+    const inputs = [
+      screen.getByLabelText<HTMLInputElement>('Video file'),
+      screen.getByLabelText<HTMLInputElement>('Title'),
+    ];
+    expect(inputs.map((input) => input.disabled)).toEqual([false, false]);
+    fireEvent.click(button('Upload'));
+    expect(inputs.map((input) => input.disabled)).toEqual([true, true]);
+  });
+
   it('UP-8: shows the percentage and MB sent, then that the upload is complete', async () => {
     await start();
     expect(window.location.pathname + window.location.search).toBe(
