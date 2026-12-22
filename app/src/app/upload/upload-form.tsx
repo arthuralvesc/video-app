@@ -262,11 +262,13 @@ function logFailure(
   stage: string,
   videoId: string | undefined,
   error: unknown,
+  attempt = 1,
 ) {
   const known = error instanceof ApiError || error instanceof PartError;
   console.error('Upload failed:', {
     videoId,
     stage,
+    attempt,
     error: error instanceof Error ? error.name : typeof error,
     ...(known && { status: error.status }),
   });
