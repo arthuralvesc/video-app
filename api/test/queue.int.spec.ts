@@ -187,3 +187,37 @@ describe('job queue (plan #13)', () => {
     ]);
   });
 });
+
+describe.each(['api', 'worker'] as const)(
+  'overlapping job queue calls run in order, with the %s settings (plan #13)',
+  (role) => {
+    it('ends open after ready, stop, ready', async () => {
+      const queue = await createQueueService(role);
+
+      await Promise.all([queue.ready(), queue.stop(), queue.ready()]);
+
+      expect(await queue.boss.getQueue('NORMALIZE')).not.toBeNull();
+    });
+
+    it('ends closed after a stop during the first start', async () => {
+      const queue = await createQueueService(role);
+
+      await Promise.all([queue.ready(), queue.stop()]);
+
+      await expect(queue.boss.getQueue('NORMALIZE')).rejects.toThrow('opened');
+    });
+
+    it('ends closed after stop, ready, stop', async () => {
+      const queue = await createQueueService(role);
+      await queue.ready();
+
+      const calls = [queue.stop(), queue.ready()];
+      await queue.stop();
+
+      // Checked as soon as the last stop returns, as a closing module would.
+      await expect(queue.boss.getQueue('NORMALIZE')).rejects.toThrow('opened');
+      await Promise.all(calls);
+      await expect(queue.boss.getQueue('NORMALIZE')).rejects.toThrow('opened');
+    });
+  },
+);
