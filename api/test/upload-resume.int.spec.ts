@@ -8,16 +8,18 @@ import {
 import type { INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app/app.module.js';
-import { PrismaService } from '../src/db/prisma.service.js';
 import {
   MAX_PARTS_IN_FLIGHT,
   PART_SIZE,
   UPLOAD_LIMIT,
 } from '../src/app/videos/upload-rules.js';
+import { QueueService } from '../src/lib/queue/queue.service.js';
 import { loadSettings } from '../src/lib/settings/settings.js';
 import { createS3Client } from '../src/lib/storage/s3-client.js';
+import { StorageService } from '../src/lib/storage/storage.service.js';
 import { signTestToken, testJwtPublicKey } from './support/auth.js';
 import { prisma, truncateAll } from './support/db.js';
+import { clearJobs } from './support/queue.js';
 import { testDatabaseUrl } from './support/test-database.js';
 
 const settings = loadSettings({
@@ -55,7 +57,10 @@ function withApp(limit?: number) {
   afterAll(() => app.close());
 }
 
-beforeEach(() => truncateAll());
+beforeEach(async () => {
+  await truncateAll();
+  await clearJobs();
+});
 
 afterEach(async () => {
   vi.restoreAllMocks();
@@ -119,6 +124,22 @@ async function put(url: string, data: number | Uint8Array<ArrayBuffer>) {
   const body = typeof data === 'number' ? new Uint8Array(data) : data;
   const response = await fetch(url, { method: 'PUT', body });
   expect(response.status).toBe(200);
+}
+
+/** Every queued job, of any video. */
+const jobs = () =>
+  prisma.$queryRaw<{ name: string; data: unknown }[]>`
+    SELECT name, data FROM pgboss.job`;
+
+/** Runs `action` while the next completion is reading the stored size. */
+function duringNextHeadObject(action: () => Promise<unknown>) {
+  const storage = app.get(StorageService);
+  const headObject = storage.headObject.bind(storage);
+  vi.spyOn(storage, 'headObject').mockImplementationOnce(async (key) => {
+    const size = await headObject(key);
+    await action();
+    return size;
+  });
 }
 
 /** Starts a one-part upload of `declared` bytes and stores `stored` bytes. */
@@ -302,7 +323,7 @@ describe('POST /videos/:id/complete (plan #10)', () => {
 
   it('UP-6: a completion retried after a failure past assembly succeeds', async () => {
     const videoId = await uploadOnePart(1_000, 1_000);
-    vi.spyOn(app.get(PrismaService).video, 'updateMany').mockRejectedValueOnce(
+    vi.spyOn(app.get(QueueService), 'send').mockRejectedValueOnce(
       new Error('connection lost'),
     );
 
@@ -320,12 +341,7 @@ describe('POST /videos/:id/complete (plan #10)', () => {
 
   it('UP-6: removes the file when the video is deleted during completion', async () => {
     const videoId = await uploadOnePart(1_000, 1_000);
-    vi.spyOn(app.get(PrismaService).video, 'updateMany').mockImplementation(
-      (async () => {
-        await prisma.video.delete({ where: { id: videoId } });
-        return { count: 0 };
-      }) as never,
-    );
+    duringNextHeadObject(() => prisma.video.delete({ where: { id: videoId } }));
 
     expect((await complete(videoId)).status).toBe(404);
     await expect(head(videoId)).rejects.toMatchObject({ name: 'NotFound' });
@@ -345,6 +361,66 @@ describe('POST /videos/:id/complete (plan #10)', () => {
   });
 });
 
+describe('queueing the first stage on completion (plan #13)', () => {
+  withApp();
+
+  it('UP-6: completing queues one job, and completing again adds none', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    const queued = [{ name: 'NORMALIZE', data: { videoId } }];
+
+    expect((await complete(videoId)).status).toBe(200);
+    expect(await jobs()).toEqual(queued);
+
+    expect((await complete(videoId)).status).toBe(200);
+    expect(await jobs()).toEqual(queued);
+  });
+
+  it('UP-6: an incomplete upload queues no job', async () => {
+    const { videoId } = await start(1_000);
+
+    expect((await complete(videoId)).status).toBe(409);
+    expect(await jobs()).toEqual([]);
+  });
+
+  it('UP-6: a failure while queueing undoes the completion, and a retry succeeds', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    const queue = app.get(QueueService);
+    const send = queue.send.bind(queue);
+    // Fails after the insert, so the job itself must roll back too.
+    vi.spyOn(queue, 'send').mockImplementationOnce(async (...args) => {
+      await send(...args);
+      throw new Error('connection lost');
+    });
+
+    expect((await complete(videoId)).status).toBe(500);
+    const video = await prisma.video.findUniqueOrThrow({
+      where: { id: videoId },
+    });
+    expect(video.state).toBe('PENDING_UPLOAD');
+    expect(video.uploadId).not.toBeNull();
+    expect(await jobs()).toEqual([]);
+
+    expect((await complete(videoId)).status).toBe(200);
+    expect(await jobs()).toEqual([{ name: 'NORMALIZE', data: { videoId } }]);
+  });
+
+  it('UP-6: overlapping completions both succeed, keep the file and queue one job', async () => {
+    const videoId = await uploadOnePart(1_000, 1_000);
+    let inner: Response | undefined;
+    duringNextHeadObject(async () => {
+      inner = await complete(videoId);
+    });
+
+    const outer = await complete(videoId);
+
+    expect(inner?.status).toBe(200);
+    expect(outer.status).toBe(200);
+    expect(await outer.json()).toEqual(await inner?.json());
+    expect((await head(videoId)).ContentLength).toBe(1_000);
+    expect(await jobs()).toEqual([{ name: 'NORMALIZE', data: { videoId } }]);
+  });
+});
+
 describe('stored-size limit on completion (plan #10)', () => {
   withApp(1_500);
 
@@ -356,6 +432,7 @@ describe('stored-size limit on completion (plan #10)', () => {
     expect(response.status).toBe(400);
     await expect(head(videoId)).rejects.toMatchObject({ name: 'NotFound' });
     expect(await prisma.video.count({ where: { id: videoId } })).toBe(0);
+    expect(await jobs()).toEqual([]);
   });
 
   it('UP-2: accepts a stored file exactly at the limit', async () => {
