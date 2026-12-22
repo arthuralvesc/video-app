@@ -91,3 +91,36 @@ test('UP-5: an interrupted upload resumes after a reload, sending only the missi
   });
   expect(sent.sort((a, b) => a - b)).toEqual([2, 3]);
 });
+
+test('UP-5: Back and Forward return to the upload that was started, not to an empty form', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000);
+  const path = await videoFile(testInfo, MIB);
+  const parts = /[?&]partNumber=/;
+  await page.route(parts, (route) => route.abort());
+  await signIn(page);
+  await page.goto('/');
+  // Links, not page loads: only then does Next restore the page it rendered.
+  const uploadLink = page.getByRole('link', { name: 'Upload video' });
+  await uploadLink.click();
+  await page.getByLabel('Video file').setInputFiles(path);
+  await pressUpload(page);
+  await expect(page.getByText('The upload was interrupted.')).toBeVisible({
+    timeout: 30_000,
+  });
+
+  await page.goBack();
+  await expect(uploadLink).toBeVisible();
+  await page.goForward();
+  const sameFile = page.getByLabel('Choose the same file to continue');
+  await expect(sameFile).toBeVisible();
+
+  await page.unroute(parts);
+  await sameFile.setInputFiles(path);
+  await expect(page.getByText('Upload complete')).toBeVisible();
+  await page.getByRole('link', { name: 'Go to the library' }).click();
+  await expect(uploadLink).toBeVisible();
+  await page.goBack();
+  await expect(page.getByText('This upload is already finished')).toBeVisible();
+});
