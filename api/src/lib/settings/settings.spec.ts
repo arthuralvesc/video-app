@@ -9,6 +9,7 @@ const local = {
   S3_SECRET_ACCESS_KEY: 'minio12345',
   S3_BUCKET: 'videos',
   WEB_ORIGIN: 'http://localhost:3000',
+  WORKER_URL: 'http://localhost:4001',
 };
 
 const production = {
@@ -19,6 +20,7 @@ const production = {
   S3_SECRET_ACCESS_KEY: 'super-secret-value',
   S3_BUCKET: 'videos-prod',
   WEB_ORIGIN: 'https://app.example.com',
+  WORKER_URL: 'http://worker.railway.internal:4001',
   CLERK_JWT_KEY: testJwtPublicKey,
 };
 
@@ -41,6 +43,7 @@ describe('loadSettings', () => {
       'S3_SECRET_ACCESS_KEY',
       'S3_BUCKET',
       'WEB_ORIGIN',
+      'WORKER_URL',
       'CLERK_JWT_KEY',
     ]) {
       expect(load).toThrow(new RegExp(name));
@@ -75,6 +78,7 @@ describe('loadSettings', () => {
     'S3_SECRET_ACCESS_KEY',
     'S3_BUCKET',
     'WEB_ORIGIN',
+    'WORKER_URL',
     'CLERK_JWT_KEY',
   ])('rejects a missing %s in production', (name) => {
     expect(() => loadSettings({ ...production, [name]: undefined })).toThrow(
@@ -82,7 +86,7 @@ describe('loadSettings', () => {
     );
   });
 
-  it.each(['S3_ENDPOINT', 'WEB_ORIGIN'])(
+  it.each(['S3_ENDPOINT', 'WEB_ORIGIN', 'WORKER_URL'])(
     'rejects a %s that is not a URL',
     (name) => {
       expect(() =>
@@ -112,6 +116,13 @@ describe('loadSettings', () => {
       );
     },
   );
+
+  it('accepts a trailing slash in WORKER_URL, and only http(s) (plan #13)', () => {
+    const load = (WORKER_URL: string) =>
+      loadSettings({ ...production, WORKER_URL }).WORKER_URL;
+    expect(load('http://worker:4001/')).toBe('http://worker:4001');
+    expect(() => load('worker:4001')).toThrow(/WORKER_URL/);
+  });
 
   it.each(['abc', '70000', '0', '3.5'])('rejects PORT=%s', (port) => {
     expect(() => loadSettings({ NODE_ENV: 'test', PORT: port })).toThrow(
