@@ -6,6 +6,7 @@ import { LibraryService } from './library.service.js';
 import { MAX_UPLOAD_BYTES, UPLOAD_LIMIT } from './upload-rules.js';
 import { UploadService } from './upload.service.js';
 import { VideosController } from './videos.controller.js';
+import { WorkerWaker } from './worker-waker.js';
 
 @Module({
   imports: [DbModule, StorageModule, QueueModule.forRoot('api')],
@@ -13,6 +14,7 @@ import { VideosController } from './videos.controller.js';
   providers: [
     LibraryService,
     UploadService,
+    WorkerWaker,
     { provide: UPLOAD_LIMIT, useValue: MAX_UPLOAD_BYTES },
   ],
 })
