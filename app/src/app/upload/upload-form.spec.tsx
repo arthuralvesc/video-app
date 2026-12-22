@@ -8,7 +8,7 @@ import {
   waitFor,
 } from '@testing-library/react';
 import { FakeXhr } from '@/lib/upload/fake-xhr';
-import { UploadForm } from './upload-form';
+import UploadPage from './page';
 
 const getToken = vi.fn(() => Promise.resolve('session-secret'));
 vi.mock('@clerk/nextjs', () => ({ useAuth: () => ({ getToken }) }));
@@ -27,6 +27,17 @@ const started = {
   maxPartsInFlight: 2,
   parts: [part(1), part(2)],
 };
+const resumed = {
+  ...started,
+  storedParts: [{ partNumber: 1, size: 200_000 }],
+  parts: [part(2)],
+};
+const video = {
+  title: 'My title',
+  sizeBytes: file.size,
+  state: 'PENDING_UPLOAD',
+  isOwner: true,
+};
 const fetchMock = vi.fn<typeof fetch>();
 
 /** The API's answers, in order. */
@@ -41,7 +52,8 @@ const calls = () =>
       `${init?.method ?? 'GET'} ${new URL(url as string).pathname}`,
   );
 
-const open = () => render(<UploadForm />);
+const open = async (video?: string | string[]) =>
+  render(await UploadPage({ searchParams: Promise.resolve({ video }) }));
 
 const button = (name: string) =>
   screen.getByRole<HTMLButtonElement>('button', { name });
@@ -62,7 +74,7 @@ const respond = (...statuses: number[]) =>
 /** Starts an upload and waits for both parts to be on their way. */
 async function start() {
   answer([201, started]);
-  const view = open();
+  const view = await open();
   choose();
   fireEvent.click(button('Upload'));
   await sent(2);
@@ -86,13 +98,14 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  window.history.replaceState(null, '', '/');
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
 describe('a new upload', () => {
   it('UP-1: Upload needs a file and a title, and cannot be pressed twice', async () => {
-    open();
+    await open();
     expect(button('Upload').disabled).toBe(true);
 
     choose();
@@ -114,6 +127,9 @@ describe('a new upload', () => {
 
   it('UP-8: shows the percentage and MB sent, then that the upload is complete', async () => {
     await start();
+    expect(window.location.pathname + window.location.search).toBe(
+      `/upload?video=${id}`,
+    );
     expect(warnsBeforeLeaving()).toBe(true);
     const bar = await screen.findByRole('progressbar');
     expect(screen.getByText('0% · 0.0 MB of 0.3 MB')).toBeDefined();
@@ -138,7 +154,7 @@ describe('a new upload', () => {
     'UP-1: a %i when starting shows a message, sends nothing and allows another try',
     async (status, message) => {
       answer([status]);
-      open();
+      await open();
       choose();
       fireEvent.click(button('Upload'));
 
@@ -176,10 +192,10 @@ describe('leaving the page', () => {
     expect(FakeXhr.sent.map((xhr) => xhr.aborted)).toEqual([true, true]);
   });
 
-  it('UP-5: while the upload starts, sends nothing', async () => {
+  it('UP-5: while the upload starts, sends nothing and keeps the new address', async () => {
     let answerStart!: (response: Response) => void;
     fetchMock.mockReturnValueOnce(new Promise((r) => (answerStart = r)));
-    const { unmount } = open();
+    const { unmount } = await open();
     choose();
     fireEvent.click(button('Upload'));
     await waitFor(() => expect(fetchMock).toHaveBeenCalled());
@@ -188,5 +204,136 @@ describe('leaving the page', () => {
 
     await waitFor(() => expect(console.error).toHaveBeenCalled());
     expect(FakeXhr.sent).toHaveLength(0);
+    expect(window.location.search).toBe('');
   });
+});
+
+describe('an interrupted upload', () => {
+  const resume = () => fireEvent.click(button('Resume'));
+
+  /** A 403 from storage isn't retried, so it interrupts at once. */
+  async function interrupt() {
+    await start();
+    respond(200, 403);
+    await screen.findByText(/interrupted/i);
+  }
+
+  it('UP-5: Resume reuses the file and sends only the missing part', async () => {
+    await interrupt();
+    answer([200, resumed], [200]);
+    resume();
+    await sent(3);
+    expect(FakeXhr.sent[2]!.url).toBe(part(2).url);
+    expect(FakeXhr.sent[2]!.body.size).toBe(50_000);
+    act(() => FakeXhr.sent[2]!.respond(200));
+    expect(await screen.findByText('Upload complete')).toBeDefined();
+  });
+
+  it('UP-5: a 409 on Resume says the upload expired and links to a new one', async () => {
+    await interrupt();
+    answer([409]);
+    resume();
+    expect(await screen.findByText(/this upload has expired/i)).toBeDefined();
+    const again = screen.getByRole('link', { name: 'Start again.' });
+    expect(again.getAttribute('href')).toBe('/upload');
+  });
+
+  it('UP-5: a 404 on Resume says the upload was not found', async () => {
+    await interrupt();
+    answer([404]);
+    resume();
+    expect(await screen.findByText('Upload not found')).toBeDefined();
+  });
+
+  it('UP-5: when the answer to complete is lost, Resume only completes again', async () => {
+    await start();
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    respond(200, 200);
+    await screen.findByText(/interrupted/i);
+    answer([200]);
+    resume();
+    expect(await screen.findByText('Upload complete')).toBeDefined();
+    expect(calls().slice(1)).toEqual([
+      `POST /videos/${id}/complete`,
+      `POST /videos/${id}/complete`,
+    ]);
+  });
+
+  it('UP-5: a 409 when completing interrupts, and Resume finds out whether it expired', async () => {
+    await start();
+    answer([409], [409], [409]);
+    respond(200, 200);
+    await screen.findByText(/interrupted/i);
+    resume();
+    expect(await screen.findByText(/this upload has expired/i)).toBeDefined();
+  });
+
+  it('UP-2: a 400 when completing says the file is larger than 10 GB', async () => {
+    await start();
+    answer([400]);
+    respond(200, 200);
+    const alert = await screen.findByRole('alert');
+    expect(alert.textContent).toBe('The file is larger than 10 GB');
+  });
+});
+
+describe('opening /upload?video=<id>', () => {
+  it('UP-5: asks for the same file, then sends only the missing part', async () => {
+    answer([200, video], [200, resumed], [200]);
+    await open(id);
+    expect(await screen.findByText('My title')).toBeDefined();
+    expect(screen.getByText('0.3 MB')).toBeDefined();
+    expect(
+      screen.getByLabelText('Choose the same file to continue'),
+    ).toBeDefined();
+
+    choose();
+    await sent(1);
+    expect(FakeXhr.sent[0]!.url).toBe(part(2).url);
+    respond(200);
+    expect(await screen.findByText('Upload complete')).toBeDefined();
+    expect(calls()).toEqual([
+      `GET /videos/${id}`,
+      `GET /videos/${id}/upload`,
+      `POST /videos/${id}/complete`,
+    ]);
+  });
+
+  it('UP-5: refuses a file of another size and sends nothing', async () => {
+    answer([200, video]);
+    await open(id);
+    await screen.findByText('My title');
+    choose(new File(['x'], 'other.mp4'));
+    expect(screen.getByRole('alert').textContent).toBe(
+      "This isn't the same file",
+    );
+    expect(calls()).toHaveLength(1);
+  });
+
+  it.each([
+    [200, { ...video, state: 'UPLOADED' }, 'This upload is already finished'],
+    [200, { ...video, state: 'READY' }, 'This upload is already finished'],
+    [200, { ...video, isOwner: false, state: 'READY' }, 'Upload not found'],
+    [404, {}, 'Upload not found'],
+    [500, {}, 'Could not load this upload. Refresh the page to try again.'],
+  ])('AC-3: a %i with %o shows "%s"', async (status, body, message) => {
+    answer([status, body]);
+    await open(id);
+    expect((await screen.findByRole('alert')).textContent).toBe(message);
+  });
+
+  it.each([
+    { video: '..' },
+    { video: '../me' },
+    { video: '' },
+    { video: `${id}/upload` },
+    { video: [id, id] },
+  ])(
+    'AC-3: the invalid ID $video is not found, without calling the API',
+    async ({ video }) => {
+      await open(video);
+      expect(screen.getByRole('alert').textContent).toBe('Upload not found');
+      expect(fetchMock).not.toHaveBeenCalled();
+    },
+  );
 });
