@@ -10,7 +10,7 @@ Today `POST /videos/:id/complete` moves a video to `UPLOADED` and nothing follow
 
 ## Five PRs, in order
 
-Each stays under 400 lines. The planned 13c was too big, so it became 13c, 13d and 13e.
+Each PR targets `main`, and they merge in order. Each stays under 400 lines. The planned 13c was too big, so it became 13c, 13d and 13e.
 
 - **13a**, branch `0013a-job-queue`: pg-boss's tables, queue wrapper
 - **13b**, branch `0013b-queue-on-completion`: completing an upload queues the first job

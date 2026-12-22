@@ -42,6 +42,7 @@ Railway and Vercel are configured in their dashboards, not in files: Railway's `
 - **Draining time 30 s.** The default of 0 kills the worker without a clean stop.
 - **No public domain**: `/wake` has no sign-in.
 - `PORT` = `4001`.
+- For the existing deployment: set `WORKER_URL` on `api` before merging 13e, and create `worker` only after the merge.
 
 **4. Vercel.** Import the repo, project `video-app` (this fixes `https://<name>.vercel.app`). Framework Next.js, root directory **`app`**, "Include files outside the root directory" **on** (root lockfile), default install and build commands, Node **22.x**, function region **Washington, D.C. (iad1)**. Ignored build step: skip when neither `app/` nor `package-lock.json` changed. Preview deployments get other addresses, which `WEB_ORIGIN` refuses: their pages load but API calls fail (accepted for now).
 

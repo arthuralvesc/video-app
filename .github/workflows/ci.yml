@@ -111,10 +111,11 @@ jobs:
           docker logs api; docker logs worker; exit 1
       # The same check that runs against the deployed API (docs/deploy.md).
       - run: bash scripts/smoke.sh http://localhost:3200 http://localhost:3000
-      # Railway stops it the same way; 137 means it had to be killed (plan #13).
+      # Railway stops it the same way. Nest re-raises SIGTERM: 143, or 0 as PID 1.
+      # Anything else is a kill (137) or an earlier crash (plan #13).
       - name: Stop the worker cleanly
         run: |
           docker stop -t 30 worker
           code=$(docker inspect -f '{{.State.ExitCode}}' worker)
           echo "The worker exited with $code"
-          if [ "$code" = 137 ]; then docker logs worker; exit 1; fi
+          if [ "$code" != 0 ] && [ "$code" != 143 ]; then docker logs worker; exit 1; fi
