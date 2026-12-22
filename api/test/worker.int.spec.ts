@@ -138,7 +138,7 @@ describe('worker (plan #13)', () => {
   });
 
   it('sleeps without connections when the queue is empty, until /wake', async () => {
-    await start(async () => {});
+    await start(async () => {}, { idleCheckMs: 1_000 });
     expect(await connections()).toBeGreaterThan(0);
     await untilAsleep();
 
@@ -148,7 +148,7 @@ describe('worker (plan #13)', () => {
   });
 
   it('wakes again when /wake arrives while it is falling asleep', async () => {
-    const { queue } = await start(async () => {});
+    const { queue } = await start(async () => {}, { idleCheckMs: 1_000 });
     const stop = queue.stop.bind(queue);
     let id = '';
     vi.spyOn(queue, 'stop').mockImplementationOnce(async (options) => {
@@ -244,6 +244,74 @@ describe('worker (plan #13)', () => {
     await untilAsleep();
   });
 
+  it('stays awake for a retry queued by a job it claimed while falling asleep (FR-2)', async () => {
+    const first = await send();
+    let retry = '';
+    await start(async ({ videoId }) => {
+      if (videoId !== first.videoId) return;
+      // As above: the idle checks no longer see the job.
+      await prisma.$executeRaw`
+        UPDATE pgboss.job SET state = 'completed' WHERE id = ${first.id}::uuid`;
+      await sleep(1_500);
+      ({ id: retry } = await send({ startAfter: 1 }));
+    });
+
+    await until(() => expect(retry).not.toBe(''));
+    await untilState(retry, 'completed');
+    await untilAsleep();
+  });
+
+  it('counts a failing idle check as work, and logs no content (US-6)', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
+    const { id } = await send();
+    const gate = new AbortController();
+    const handler = vi.fn<JobHandler>(async () => {
+      await sleep(20_000, undefined, { signal: gate.signal }).catch(() => {});
+    });
+    const { app, queue } = await start(handler);
+    await until(() => expect(handler).toHaveBeenCalled());
+    const offWork = vi.spyOn(queue.boss, 'offWork');
+    const stop = vi.spyOn(queue, 'stop');
+    const check = vi
+      .spyOn(app.get(PrismaService), '$queryRaw')
+      .mockRejectedValue(new TypeError('secret title'));
+
+    await until(() => expect(check.mock.calls.length).toBeGreaterThan(3));
+    expect(offWork).not.toHaveBeenCalled();
+    expect(stop).not.toHaveBeenCalled();
+    expect(handler.mock.lastCall?.[0].signal.aborted).toBe(false);
+    for (const call of error.mock.calls) {
+      expect(call).toEqual([
+        { event: 'worker.check_failed', error: 'TypeError' },
+      ]);
+    }
+    check.mockRestore();
+    gate.abort();
+    await untilState(id, 'completed');
+  });
+
+  it('stops waiting at the time limit when it closes while falling asleep (plan #13)', async () => {
+    const { id } = await send();
+    const gate = new AbortController();
+    const handler = vi.fn<JobHandler>(async () => {
+      // As above: the idle checks no longer see the job. It ignores its signal.
+      await prisma.$executeRaw`
+        UPDATE pgboss.job SET state = 'completed' WHERE id = ${id}::uuid`;
+      await sleep(20_000, undefined, { signal: gate.signal }).catch(() => {});
+    });
+    const { queue } = await start(handler, { stopTimeoutMs: 1_500 });
+    const offWork = vi.spyOn(queue.boss, 'offWork');
+    await until(() => expect(offWork).toHaveBeenCalled());
+
+    const from = performance.now();
+    await close();
+    const took = performance.now() - from;
+    gate.abort();
+    expect(took).toBeGreaterThan(1_400);
+    expect(took).toBeLessThan(5_000);
+    expect(handler.mock.lastCall?.[0].signal.aborted).toBe(true);
+  });
+
   it('tries again soon when it fails to wake', async () => {
     const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
     const { queue } = await start(async () => {});
@@ -275,6 +343,38 @@ describe('worker (plan #13)', () => {
     await closed;
     await untilAsleep();
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('closes while an idle check gets no answer (plan #13)', async () => {
+    const { app } = await start(async () => {}, { idleCheckMs: 1_000 });
+    const check = vi
+      .spyOn(app.get(PrismaService), '$queryRaw')
+      .mockReturnValue(new Promise(() => {}) as never);
+    await until(() => expect(check).toHaveBeenCalled());
+
+    const closed = close().then(() => 'closed');
+    expect(await Promise.race([closed, sleep(3_000, 'stuck')])).toBe('closed');
+  });
+
+  it('closes while it is starting, without a job or a connection (plan #13)', async () => {
+    const { id } = await send();
+    const handler = vi.fn<JobHandler>(async () => {});
+    let closed: Promise<void> | undefined;
+    vi.spyOn(QueueService.prototype, 'ready').mockImplementationOnce(
+      async function (this: QueueService) {
+        const starting = this.ready(); // The real one: this runs once.
+        closed = app?.close();
+        await starting;
+      },
+    );
+
+    await start(handler);
+    expect(closed).toBeDefined();
+    await closed;
+    await sleep(1_000); // Longer than a poll.
+    expect(await connections()).toBe(0);
+    expect(handler).not.toHaveBeenCalled();
+    await untilState(id, 'created');
   });
 
   it('fails to start when pg-boss does, and still closes', async () => {

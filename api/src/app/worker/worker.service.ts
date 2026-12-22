@@ -71,7 +71,9 @@ export class WorkerService implements OnApplicationBootstrap, OnModuleDestroy {
       this.woken = false;
       let pause = this.timing.recheckMs;
       try {
-        await this.workUntilIdle();
+        // Again if a job claimed after the last check left a retry or a next stage.
+        do await this.workUntilIdle();
+        while (!this.shutdown.signal.aborted && (await this.hasWork()));
       } catch (error) {
         this.logFailure('worker.failed', error);
         pause = this.timing.idleCheckMs;
@@ -106,7 +108,9 @@ export class WorkerService implements OnApplicationBootstrap, OnModuleDestroy {
         this.woken = false;
         quietChecks = 0;
       } else {
-        quietChecks = (await this.hasWork()) ? 0 : quietChecks + 1;
+        const busy = await this.hasWork();
+        if (this.shutdown.signal.aborted) return;
+        quietChecks = busy ? 0 : quietChecks + 1;
       }
     }
 
@@ -132,15 +136,20 @@ export class WorkerService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  /** Waiting, delayed and running jobs. Not `getQueueStats`, which can be a minute old. */
+  /** Waiting, delayed and running jobs. Not `getQueueStats`, which can be a minute old.
+   * A shutdown ends it early, so that a stuck database can't hold it up. */
   private async hasWork(): Promise<boolean> {
     try {
-      const [row] = await this.prisma.$queryRaw<{ busy: boolean }[]>`
+      const query = this.prisma.$queryRaw<{ busy: boolean }[]>`
         SELECT EXISTS (
           SELECT 1 FROM pgboss.job
           WHERE name = ANY(${[...this.handlers.keys()]})
             AND state IN ('created', 'retry', 'active')
         ) AS busy`;
+      const [row] = await Promise.race([
+        query,
+        this.shutdownStarted.then(() => [{ busy: false }]),
+      ]);
       return row?.busy ?? true;
     } catch (error) {
       // Counts as work: a database blip must not stop a long conversion.
