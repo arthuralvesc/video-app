@@ -4,6 +4,7 @@ import { QueueModule } from '../../lib/queue/queue.module.js';
 import { SettingsModule } from '../../lib/settings/settings.module.js';
 import type { Settings } from '../../lib/settings/settings.js';
 import { HealthController } from '../health/health.controller.js';
+import { WorkerController } from './worker.controller.js';
 import {
   JOB_HANDLERS,
   WORKER_TIMING,
@@ -12,7 +13,7 @@ import {
 } from './worker.service.js';
 
 @Module({
-  controllers: [HealthController],
+  controllers: [HealthController, WorkerController],
   providers: [
     WorkerService,
     // Empty until #16: jobs wait in the queue.
