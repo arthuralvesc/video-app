@@ -47,6 +47,8 @@ jobs:
       - name: Install Chromium
         run: npx playwright install --with-deps chromium
         working-directory: app
+      # The browser tests use the `videos` database; test:int migrates only its own.
+      - run: npm run db:deploy -w api
       # Signs in for real against the Clerk development instance; fails without the secrets.
       - name: Browser e2e
         run: npm run test:e2e -w app

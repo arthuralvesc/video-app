@@ -32,7 +32,8 @@ services:
       interval: 2s
       retries: 20
 
-  # Bucket and browser CORS rules (ADR 0002). Safe to rerun. It stays up,
+  # Bucket and browser CORS rules (ADR 0002): port 3000 is the web app in
+  # development, 3200 in the browser tests. Safe to rerun. It stays up,
   # healthy once done, because `up --wait` fails on a container that exits.
   aistor-init:
     image: quay.io/minio/aistor/mc:RELEASE.2026-09-19T15-24-59Z.hotfix.c82af9c02a50
@@ -55,6 +56,7 @@ services:
         <CORSConfiguration>
           <CORSRule>
             <AllowedOrigin>http://localhost:3000</AllowedOrigin>
+            <AllowedOrigin>http://localhost:3200</AllowedOrigin>
             <AllowedMethod>GET</AllowedMethod>
             <AllowedMethod>PUT</AllowedMethod>
             <AllowedHeader>*</AllowedHeader>

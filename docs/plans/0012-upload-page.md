@@ -113,6 +113,12 @@ npm run check
 npm run test:int
 ```
 
+The browser tests use the `videos` database, which `test:int` doesn't migrate:
+
+```bash
+npm run db:deploy -w api
+```
+
 ```bash
 npm run test:e2e -w app
 ```

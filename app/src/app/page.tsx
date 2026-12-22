@@ -1,6 +1,7 @@
 'use client';
 
 import { useAuth } from '@clerk/nextjs';
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { apiFetch } from '@/lib/api';
 
@@ -31,13 +32,12 @@ export default function LibraryPage() {
     <main className="mx-auto max-w-4xl p-8">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-semibold">Library</h1>
-        <button
-          type="button"
-          disabled
-          className="rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50"
+        <Link
+          href="/upload"
+          className="rounded bg-blue-600 px-4 py-2 text-white"
         >
           Upload video
-        </button>
+        </Link>
       </div>
       {state === 'loading' && <p className="text-gray-500">Loading…</p>}
       {state === 'error' && (
