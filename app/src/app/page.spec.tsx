@@ -1,10 +1,18 @@
 import { inspect } from 'node:util';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from '@testing-library/react';
 import LibraryPage from './page';
 
 const token = 'eyJ.session-token.secret';
 const getToken = vi.fn(() => Promise.resolve(token));
-vi.mock('@clerk/nextjs', () => ({ useAuth: () => ({ getToken }) }));
+/** Undefined until Clerk has loaded. */
+let userId: string | undefined;
+vi.mock('@clerk/nextjs', () => ({ useAuth: () => ({ getToken, userId }) }));
 
 const fetchMock = vi.fn<typeof fetch>();
 
@@ -30,6 +38,9 @@ const titles = () =>
 const loadMore = () =>
   screen.getByRole<HTMLButtonElement>('button', { name: 'Load more' });
 
+/** Lets pending requests and the updates they cause finish. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve)));
+
 /** Collects everything printed to the console. */
 function captureConsole() {
   const output: unknown[] = [];
@@ -41,6 +52,7 @@ function captureConsole() {
 }
 
 beforeEach(() => {
+  userId = 'user-1';
   fetchMock.mockReset();
   vi.stubGlobal('fetch', fetchMock);
 });
@@ -95,6 +107,42 @@ describe('LibraryPage', () => {
 
     const resume = await screen.findByRole('link', { name: 'Resume' });
     expect(resume.getAttribute('href')).toBe('/upload?video=id-of-mine');
+  });
+
+  it('US-6: when the user changes, nothing of the previous one stays or arrives late', async () => {
+    answer([video('private-title', 'PENDING_UPLOAD')], 'cursor-1');
+    const { rerender } = render(<LibraryPage />);
+    await screen.findByText('private-title');
+    let respond!: (response: Response) => void;
+    fetchMock.mockReturnValueOnce(
+      new Promise((resolve) => (respond = resolve)),
+    );
+    fireEvent.click(loadMore());
+
+    userId = 'user-2';
+    answer([video('other')], 'cursor-1');
+    rerender(<LibraryPage />);
+    expect(screen.queryByText('private-title')).toBeNull();
+    await screen.findByText('other');
+    expect(loadMore().disabled).toBe(false);
+
+    respond(Response.json({ videos: [video('late')], nextCursor: null }));
+    await settle();
+    expect(titles()).toEqual(['other']);
+  });
+
+  it('AC-2: asks for the videos once, when the user is known', async () => {
+    userId = undefined;
+    const { rerender } = render(<LibraryPage />);
+    await settle();
+    expect(screen.getByText(/loading/i)).toBeDefined();
+    expect(urls()).toEqual([]);
+
+    userId = 'user-1';
+    answer([video('a')]);
+    rerender(<LibraryPage />);
+    await screen.findByText('a');
+    expect(urls()).toEqual(['http://localhost:4000/videos']);
   });
 
   it('AC-2: Load more appends the next page once, and disappears on the last one', async () => {
