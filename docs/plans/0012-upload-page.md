@@ -6,7 +6,7 @@ Line 12 of `docs/plans/0000-plan.md`: file picker, progress, resume. Completes *
 
 The API can already start, resume, complete and list (#9–#11), but the web app only has a disabled "Upload video" button and a fixed "No videos yet". No line of the MVP plan covers showing the list, so this plan adds it: it is also how a user gets back to an unfinished upload.
 
-## Five PRs, in order
+## Six PRs, in order
 
 Each branches from an updated `main` after the previous one is merged, never stacked, and stays under 400 changed lines.
 
@@ -15,6 +15,7 @@ Each branches from an updated `main` after the previous one is merged, never sta
 - **12a-3**, branch `0012a-3-upload`: starting, resuming and completing an upload, and the suggested title (about 210 lines)
 - **12b**, branch `0012b-upload-page`: the page and browser tests, completes **UP-8** (about 370 lines)
 - **12c**, branch `0012c-library-list`: the video list with Resume links (about 200 lines)
+- **12d**, branch `0012d-back-to-library`: a way back to the library from every upload screen (about 150 lines)
 
 ## Decisions
 
@@ -28,7 +29,7 @@ Defaults chosen here:
 - **Progress shows megabytes sent, to one decimal**, as well as the percentage. 1% of 10 GB is 100 MB, which takes 40 s at 20 Mbps, so a percentage alone would break UP-8.
 - **Limits stay in the API.** A 400 from `POST /videos` shows one message covering type, 10 GB and title length. The page doesn't repeat the rules.
 - **Failed part:** retried after 1, 2 and 4 s, then the upload stops as "interrupted" with a Resume button. A 4xx, such as an expired URL, isn't retried: Resume gets fresh URLs. A part with no progress for 60 s counts as failed.
-- **No cancel button:** deletion is #18. Leaving the page only interrupts the upload.
+- **No cancel button:** deletion is #18. Leaving the page only interrupts the upload. "Back to library" (12d, asked for by the user after trying the page) is on every screen, and asks first while a file is being sent.
 
 ## Page behaviour (12b)
 
@@ -41,7 +42,8 @@ One route, `/upload`. Once started, the address becomes `/upload?video=<id>` thr
 | Chosen file has another size | "This isn't the same file", nothing sent |
 | Uploading | Progress bar, percentage, MB sent of total; the browser warns before leaving |
 | Interrupted | Message and Resume button, which reuses the file already chosen |
-| Complete | "Upload complete" and a link to the library |
+| Complete | "Upload complete" |
+| All of the above and below | "Back to library"; while uploading, it first asks whether to stop the upload, which can be resumed within 7 days |
 | Any other state | "This upload is already finished" |
 | 404, or someone else's video | "Upload not found" |
 | Resume returns 409 | "This upload has expired. Start again." with a link to `/upload` |
@@ -76,6 +78,10 @@ Before writing Next.js code, read the relevant guide in `node_modules/next/dist/
 9. **List:** `app/src/app/page.tsx` calls `GET /videos` instead of `GET /me`. Each row has title, state in plain words and date. "Load more" appears while `nextCursor` isn't null. The caller's own `PENDING_UPLOAD` videos link to `/upload?video=<id>` as "Resume".
 10. **Existing tests that assume an empty library:** browser tests now leave videos in the local database (there is no delete until #18). `sign-in.e2e.ts` checks that `GET /videos` returned 200 and that the page loaded, not "No videos yet"; the unit test keeps covering the empty state. Update the manual check in `docs/deploy.md`.
 
+### 12d
+
+11. **Back to library:** a link above the heading of `/upload`, rendered by `upload-form.tsx`, replaces the one on "Upload complete". `beforeunload` doesn't fire for links inside the app, so while uploading the link's `onNavigate` asks with `window.confirm`. The browser's own Back button still leaves without asking.
+
 ## Test cases (names include the criterion ID)
 
 **12a (unit, fake `XMLHttpRequest` and timers)**
@@ -96,6 +102,10 @@ Before writing Next.js code, read the relevant guide in `node_modules/next/dist/
 **12c (unit)**
 - **AC-2:** lists title, state and date; Load more appends the next page and disappears on the last one.
 - Resume appears only on the caller's own pending uploads. Empty and error states still work, and nothing from the response is logged.
+
+**12d**
+- **UP-5 (unit):** every screen links to the library. While uploading, staying keeps the parts in flight and leaving goes to the library; no other screen asks.
+- **UP-5 (browser):** staying keeps the upload on screen; leaving stops it, and the library offers Resume.
 
 ## Verification
 
