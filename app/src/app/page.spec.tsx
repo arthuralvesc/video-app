@@ -19,15 +19,15 @@ afterEach(() => {
 });
 
 describe('LibraryPage', () => {
-  it('AC-1: shows the empty library after GET /me succeeds', async () => {
+  it('AC-1: shows the empty library and a link to upload after GET /me succeeds', async () => {
     fetchMock.mockResolvedValue(Response.json({ userId: 'user_1' }));
 
     render(<LibraryPage />);
 
     expect(screen.getByText(/loading/i)).toBeDefined();
     expect(await screen.findByText('No videos yet')).toBeDefined();
-    const upload = screen.getByRole('button', { name: /upload/i });
-    expect((upload as HTMLButtonElement).disabled).toBe(true);
+    const upload = screen.getByRole('link', { name: 'Upload video' });
+    expect(upload.getAttribute('href')).toBe('/upload');
     expect(fetchMock.mock.calls[0]?.[0]).toBe('http://localhost:4000/me');
   });
 
