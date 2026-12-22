@@ -8,6 +8,7 @@
   "type": "module",
   "scripts": {
     "dev": "NODE_ENV=development nest start --watch",
+    "dev:worker": "NODE_ENV=development PORT=4001 node --watch dist/app/worker",
     "build": "nest build",
     "deploy": "nest deploy",
     "start": "nest start",
