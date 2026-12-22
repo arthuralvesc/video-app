@@ -4,6 +4,7 @@ import { useAuth } from '@clerk/nextjs';
 import Link from 'next/link';
 import {
   useEffect,
+  useLayoutEffect,
   useRef,
   useState,
   type ReactNode,
@@ -53,8 +54,25 @@ const idFormat = /^[\da-f]{8}(-[\da-f]{4}){3}-[\da-f]{12}$/i;
 const buttonClass =
   'rounded bg-blue-600 px-4 py-2 text-white disabled:opacity-50';
 
+/** The upload form for the video in the address. Going Back or Forward to an
+ * upload started here, Next renders /upload as it first was, without the ID.
+ * So without an ID, the address is read, but only on mount: following it would
+ * remount the form, and abort the upload, when the form itself adds the ID. A
+ * layout effect runs after hydration and after Next updates the address, but
+ * before painting. */
+export function UploadFromAddress({ videoId }: { videoId?: string }) {
+  const [id, setId] = useState(videoId);
+  useLayoutEffect(() => {
+    if (videoId !== undefined) return;
+    const params = new URLSearchParams(window.location.search);
+    // Like the page, turns a repeated `video` into one invalid ID.
+    if (params.has('video')) setId(params.getAll('video').toString());
+  }, [videoId]);
+  return <UploadForm key={id} videoId={id} />;
+}
+
 /** Uploads one file at a time; the API makes every decision (ADR 0008). */
-export function UploadForm({ videoId }: { videoId?: string }) {
+function UploadForm({ videoId }: { videoId?: string }) {
   const { getToken } = useAuth();
   const [view, setView] = useState<View>(() => {
     if (videoId === undefined) return 'form';
