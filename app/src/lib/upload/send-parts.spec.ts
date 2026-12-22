@@ -30,11 +30,13 @@ async function requested(ms = 0) {
 beforeEach(() => {
   vi.useFakeTimers();
   onProgress.mockReset();
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
   FakeXhr.install();
 });
 
 afterEach(() => {
   vi.useRealTimers();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -114,6 +116,22 @@ describe('sendParts', () => {
 
     await expect(result).resolves.toMatchObject({ status });
     expect(await requested(60_000)).toHaveLength(2);
+  });
+
+  it('US-6: logs each retry, but not a final failure, without the URL or file name', async () => {
+    const result = send();
+    for (const [i, status] of [503, 500, 503, 503].entries()) {
+      FakeXhr.sent.at(i && -1)!.respond(status);
+      await requested(4000);
+    }
+
+    await expect(result).resolves.toMatchObject({ status: 503 });
+    const message = 'Retrying a part:';
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [message, { partNumber: 1, status: 503, attempt: 1 }],
+      [message, { partNumber: 1, status: 500, attempt: 2 }],
+      [message, { partNumber: 1, status: 503, attempt: 3 }],
+    ]);
   });
 
   it('UP-5: aborting stops the parts in flight and a waiting retry', async () => {
