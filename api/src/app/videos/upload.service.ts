@@ -8,6 +8,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { PrismaService } from '../../db/prisma.service.js';
+import { QueueService } from '../../lib/queue/queue.service.js';
 import {
   StorageService,
   UploadGoneError,
@@ -46,6 +47,7 @@ export class UploadService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly queue: QueueService,
     @Inject(UPLOAD_LIMIT) private readonly limit: number,
   ) {}
 
@@ -112,16 +114,13 @@ export class UploadService {
     };
   }
 
-  /** Assembles the stored parts and checks the real size (UP-2, UP-6). */
+  /** Assembles the stored parts, checks the real size (UP-2, UP-6) and queues
+   * the first stage. */
   async complete(ownerId: string, id: string): Promise<CompletedUpload> {
     const video = await this.ownVideo(ownerId, id);
     if (video.state === 'UPLOADED') {
       // A retry after success is harmless.
-      return {
-        videoId: id,
-        state: 'UPLOADED',
-        sizeBytes: Number(video.sizeBytes),
-      };
+      return this.completed(id, video.sizeBytes);
     }
     const { sourceKey } = video;
     const uploadId = this.openUploadId(video);
@@ -142,16 +141,32 @@ export class UploadService {
       throw new BadRequestException('The file is too large');
     }
 
-    const { count } = await this.prisma.video.updateMany({
-      where: { id, state: 'PENDING_UPLOAD' },
-      data: { state: 'UPLOADED', uploadId: null, sizeBytes: BigInt(size) },
+    // Before the transaction: a slow start would use up its 5 s limit.
+    await this.queue.ready();
+    const changed = await this.prisma.$transaction(async (tx) => {
+      const { count } = await tx.video.updateMany({
+        where: { id, state: 'PENDING_UPLOAD' },
+        data: { state: 'UPLOADED', uploadId: null, sizeBytes: BigInt(size) },
+      });
+      if (count === 0) return false;
+      await this.queue.send(tx, 'NORMALIZE', { videoId: id });
+      return true;
     });
-    if (count === 0) {
+    if (changed) return this.completed(id, size);
+
+    const current = await this.prisma.video.findUnique({ where: { id } });
+    if (!current) {
       // Deleted meanwhile (#18): leave no file behind.
       await this.storage.deleteObject(sourceKey);
       throw new NotFoundException();
     }
-    return { videoId: id, state: 'UPLOADED', sizeBytes: size };
+    if (current.state !== 'UPLOADED') this.uploadClosed();
+    // An overlapping completion finished first, and queued the job.
+    return this.completed(id, current.sizeBytes);
+  }
+
+  private completed(id: string, sizeBytes: number | bigint): CompletedUpload {
+    return { videoId: id, state: 'UPLOADED', sizeBytes: Number(sizeBytes) };
   }
 
   /** Assembles the stored parts into one object and returns its size.
@@ -206,7 +221,7 @@ export class UploadService {
       stage: 'upload',
       error: 'NoSuchUpload',
     });
-    throw new ConflictException('The upload is no longer open');
+    this.uploadClosed();
   }
 
   /** The caller's video; someone else's is not found (AGENTS.md). */
@@ -219,9 +234,13 @@ export class UploadService {
   /** The open upload's ID; 409 once the video has left `PENDING_UPLOAD`. */
   private openUploadId(video: { state: string; uploadId: string | null }) {
     if (video.state !== 'PENDING_UPLOAD' || !video.uploadId) {
-      throw new ConflictException('The upload is no longer open');
+      this.uploadClosed();
     }
     return video.uploadId;
+  }
+
+  private uploadClosed(): never {
+    throw new ConflictException('The upload is no longer open');
   }
 
   private presign(key: string, uploadId: string, numbers: number[]) {
