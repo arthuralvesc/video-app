@@ -244,6 +244,23 @@ describe('worker (plan #13)', () => {
     await untilAsleep();
   });
 
+  it('stays awake for a retry queued by a job it claimed while falling asleep (FR-2)', async () => {
+    const first = await send();
+    let retry = '';
+    await start(async ({ videoId }) => {
+      if (videoId !== first.videoId) return;
+      // As above: the idle checks no longer see the job.
+      await prisma.$executeRaw`
+        UPDATE pgboss.job SET state = 'completed' WHERE id = ${first.id}::uuid`;
+      await sleep(1_500);
+      ({ id: retry } = await send({ startAfter: 1 }));
+    });
+
+    await until(() => expect(retry).not.toBe(''));
+    await untilState(retry, 'completed');
+    await untilAsleep();
+  });
+
   it('tries again soon when it fails to wake', async () => {
     const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
     const { queue } = await start(async () => {});
@@ -275,6 +292,17 @@ describe('worker (plan #13)', () => {
     await closed;
     await untilAsleep();
     expect(handler).not.toHaveBeenCalled();
+  });
+
+  it('closes while an idle check gets no answer (plan #13)', async () => {
+    const { app } = await start(async () => {}, { idleCheckMs: 1_000 });
+    const check = vi
+      .spyOn(app.get(PrismaService), '$queryRaw')
+      .mockReturnValue(new Promise(() => {}) as never);
+    await until(() => expect(check).toHaveBeenCalled());
+
+    const closed = close().then(() => 'closed');
+    expect(await Promise.race([closed, sleep(3_000, 'stuck')])).toBe('closed');
   });
 
   it('fails to start when pg-boss does, and still closes', async () => {
