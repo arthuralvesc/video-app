@@ -6,7 +6,7 @@ Railway and Vercel are configured in their dashboards, not in files: Railway's `
 
 ## Variables
 
-"Railway" means both services, `api` and `worker`, with the same values except `PORT`.
+"Railway" means both services, `api` and `worker`, with the same values except `PORT`. `worker` has one more, for its draining time (step 3b).
 
 | Variable | Service | Value comes from |
 |---|---|---|
@@ -39,7 +39,7 @@ Railway and Vercel are configured in their dashboards, not in files: Railway's `
 
 **3b. Railway (`worker` service).** The same source, build, deploy settings and variables as `api` (enter the sealed ones again), except:
 - **Start command** `node dist/app/worker`. Not through npm, which may not pass on the stop signal.
-- **Draining time 30 s.** The default of 0 kills the worker without a clean stop.
+- **Draining time 30 s**, with the variable `RAILWAY_DEPLOYMENT_DRAINING_SECONDS` = `30` (only on `worker`). The default of 0 kills the worker without a clean stop.
 - **No public domain**: `/wake` has no sign-in.
 - `PORT` = `4001`.
 - For the existing deployment: set `WORKER_URL` on `api` before merging 13e, and create `worker` only after the merge.
