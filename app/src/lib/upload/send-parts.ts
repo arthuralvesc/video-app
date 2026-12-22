@@ -52,7 +52,7 @@ export async function sendParts({
         (partNumber - 1) * partSize,
         partNumber * partSize,
       );
-      await withRetries(signal, async () => {
+      await withRetries(partNumber, signal, async () => {
         try {
           await putPart(url, blob, {
             onProgress: (bytes) => setSent(partNumber, bytes),
@@ -76,14 +76,21 @@ export async function sendParts({
   }
 }
 
-/** A 4xx, such as an expired URL, would fail again, so it isn't retried. */
-async function withRetries(signal: AbortSignal, send: () => Promise<void>) {
-  for (const delay of RETRY_DELAYS_MS) {
+/** A 4xx, such as an expired URL, would fail again, so it isn't retried. Each
+ * retry is logged without the URL, which is signed, or the file name (US-6). */
+async function withRetries(
+  partNumber: number,
+  signal: AbortSignal,
+  send: () => Promise<void>,
+) {
+  for (const [i, delay] of RETRY_DELAYS_MS.entries()) {
     try {
       return await send();
     } catch (error) {
       if (!(error instanceof PartError)) throw error;
       if (error.status >= 400 && error.status < 500) throw error;
+      const { status } = error;
+      console.warn('Retrying a part:', { partNumber, status, attempt: i + 1 });
     }
     await wait(delay, signal);
   }
