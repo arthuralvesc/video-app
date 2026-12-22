@@ -132,9 +132,9 @@ it('US-6: errors and the console never contain the signed URL, title or file nam
     );
   }
   const logged = spies.flatMap((spy) => spy.mock.calls);
-  expect(inspect(logged, { depth: null })).not.toMatch(
-    /secret|My title|private-name/,
-  );
+  expect(
+    inspect(logged, { depth: null, showHidden: true, getters: true }),
+  ).not.toMatch(/secret|My title|private-name/);
 });
 
 it.each([
