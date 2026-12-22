@@ -54,6 +54,11 @@ export async function completeUpload({
     return await complete();
   } catch (error) {
     if (!(error instanceof ApiError && error.status === 409)) throw error;
+    console.warn('Resuming an incomplete upload:', {
+      videoId,
+      stage: 'upload',
+      attempt: 1,
+    });
   }
   await sendParts({
     ...sending,
