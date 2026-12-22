@@ -18,6 +18,10 @@ const schema = z.object({
   WEB_ORIGIN: z
     .url({ protocol: /^https?$/ })
     .transform((value) => new URL(value).origin),
+  /** Where the API wakes the worker (ADR 0003), stored as its origin. */
+  WORKER_URL: z
+    .url({ protocol: /^https?$/ })
+    .transform((value) => new URL(value).origin),
   /** PEM public key of the Clerk instance; one-line values may use `\n`. */
   CLERK_JWT_KEY: z
     .string()
@@ -53,12 +57,13 @@ const localDefaults: Record<string, string> = {
   S3_SECRET_ACCESS_KEY: 'minio12345',
   S3_BUCKET: 'videos',
   WEB_ORIGIN: 'http://localhost:3000',
+  WORKER_URL: 'http://localhost:4001',
   CLERK_JWT_KEY: developmentJwtKey,
 };
 
 /**
  * Validates the environment. When NODE_ENV is `development` or `test`, missing
- * database and storage variables fall back to the local services; otherwise,
+ * database, storage and worker variables fall back to the local services; otherwise,
  * including when NODE_ENV is unset, each one is required. Locally, CLERK_JWT_KEY falls
  * back to the Clerk development key. The error names each bad variable, never
  * its value.

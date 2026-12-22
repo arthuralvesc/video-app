@@ -9,7 +9,7 @@ Any signed-in user can then search inside one video and ask questions, with answ
 
 `check`, `test:int` and `test:e2e` run from the root or `api/`; the rest run from `api/`. Install from the root (`npm install`), which owns the only lockfile.
 
-- Dev: `npm run dev`
+- Dev: `npm run dev`; the worker, on port 4001: `npm run dev:worker` (runs the build from `npm run dev`, so start that first)
 - Gate: `npm run check` (types, lint, unit tests; **not** e2e, which is `npm run test:e2e`)
 - Integration: `npm run test:int` (needs the local services; files end in `.int.spec.ts`, in `test/`)
 - End-to-end: `npm run test:e2e` (Playwright builds and starts the API on port 3100; files end in `.e2e.ts`)
@@ -36,6 +36,7 @@ Any signed-in user can then search inside one video and ask questions, with answ
 - A worker that finishes a file must check the video still exists, and remove the file if not.
 - Configure the S3 client to calculate checksums only when required, or presigned uploads to R2 can fail.
 - Pin `prisma`, `@prisma/client` and `@prisma/adapter-pg` to 7.10.1; unpinned installs pull an 8.0 release candidate.
+- Pin `pg-boss` to 12.43.0: a version with a new schema needs a migration (plan #13).
 - `whisper-1` shuts down on 26 February 2027: call it only through `TranscriptionProvider`; the replacement is due 31 January.
 
 ## Forbidden

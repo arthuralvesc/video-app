@@ -1,11 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import {
   AbortMultipartUploadCommand,
   GetObjectCommand,
   HeadObjectCommand,
   ListPartsCommand,
 } from '@aws-sdk/client-s3';
-import type { INestApplication } from '@nestjs/common';
+import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { AppModule } from '../src/app/app.module.js';
 import {
@@ -13,6 +15,7 @@ import {
   PART_SIZE,
   UPLOAD_LIMIT,
 } from '../src/app/videos/upload-rules.js';
+import { WorkerWaker } from '../src/app/videos/worker-waker.js';
 import { QueueService } from '../src/lib/queue/queue.service.js';
 import { loadSettings } from '../src/lib/settings/settings.js';
 import { createS3Client } from '../src/lib/storage/s3-client.js';
@@ -27,6 +30,8 @@ const settings = loadSettings({
   NODE_ENV: 'test',
   DATABASE_URL: testDatabaseUrl(),
   CLERK_JWT_KEY: testJwtPublicKey,
+  // Nothing listens there: the default could be a real `npm run dev:worker`.
+  WORKER_URL: 'http://127.0.0.1:2',
 });
 const s3 = createS3Client(settings);
 const Bucket = settings.S3_BUCKET;
@@ -41,11 +46,11 @@ let app: INestApplication;
 let baseUrl: string;
 
 /** Runs the app for the enclosing `describe`, with an optional lower
- * stored-size limit so UP-2 needs no 10 GB upload. */
-function withApp(limit?: number) {
+ * stored-size limit so UP-2 needs no 10 GB upload, or a running worker. */
+function withApp(limit?: number, workerUrl = () => settings.WORKER_URL) {
   beforeAll(async () => {
     let builder = Test.createTestingModule({
-      imports: [AppModule.forRoot(settings)],
+      imports: [AppModule.forRoot({ ...settings, WORKER_URL: workerUrl() })],
     });
     if (limit !== undefined) {
       builder = builder.overrideProvider(UPLOAD_LIMIT).useValue(limit);
@@ -418,6 +423,72 @@ describe('queueing the first stage on completion (plan #13)', () => {
     expect(await outer.json()).toEqual(await inner?.json());
     expect((await head(videoId)).ContentLength).toBe(1_000);
     expect(await jobs()).toEqual([{ name: 'NORMALIZE', data: { videoId } }]);
+  });
+});
+
+describe('waking the worker on completion (plan #13)', () => {
+  const seen: unknown[] = [];
+  /** Records what the database shows when a request arrives. */
+  const worker = createServer((request, response) => {
+    void (async () => {
+      const videos = await prisma.video.findMany({ select: { state: true } });
+      const { method, url } = request;
+      seen.push({ method, url, videos, jobs: await jobs() });
+      response.writeHead(202).end();
+    })();
+  });
+  beforeAll(async () => {
+    await new Promise<void>((done) => worker.listen(0, '127.0.0.1', done));
+  });
+  withApp(
+    undefined,
+    () => `http://127.0.0.1:${(worker.address() as AddressInfo).port}`,
+  );
+  afterAll(() => worker.close());
+
+  it('UP-6: calls /wake once, after the completion and its job are committed', async () => {
+    const wake = vi.spyOn(app.get(WorkerWaker), 'wake');
+    const videoId = await uploadOnePart(1_000, 1_000);
+
+    expect((await complete(videoId)).status).toBe(200);
+    await vi.waitFor(() => expect(seen).toHaveLength(1), { timeout: 10_000 });
+    expect(seen).toEqual([
+      {
+        method: 'POST',
+        url: '/wake',
+        videos: [{ state: 'UPLOADED' }],
+        jobs: [{ name: 'NORMALIZE', data: { videoId } }],
+      },
+    ]);
+
+    expect((await complete(videoId)).status).toBe(200);
+    expect(wake).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('completing while the worker is unreachable (plan #13)', () => {
+  withApp();
+
+  it('UP-6: answers 200 without waiting for the retries, then logs the failure', async () => {
+    const error = vi.spyOn(Logger.prototype, 'error').mockReturnValue();
+    const videoId = await uploadOnePart(1_000, 1_000);
+
+    expect((await complete(videoId)).status).toBe(200);
+    expect(error).not.toHaveBeenCalled();
+
+    await vi.waitFor(() => expect(error).toHaveBeenCalled(), {
+      timeout: 10_000,
+    });
+    expect(error.mock.calls).toEqual([
+      [
+        {
+          event: 'worker.wake_failed',
+          videoId,
+          stage: 'NORMALIZE',
+          error: 'TypeError',
+        },
+      ],
+    ]);
   });
 });
 

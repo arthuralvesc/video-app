@@ -21,6 +21,7 @@ import {
   missingParts,
   type StartUpload,
 } from './upload-rules.js';
+import { WorkerWaker } from './worker-waker.js';
 
 export interface StartedUpload {
   videoId: string;
@@ -48,6 +49,7 @@ export class UploadService {
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
     private readonly queue: QueueService,
+    private readonly waker: WorkerWaker,
     @Inject(UPLOAD_LIMIT) private readonly limit: number,
   ) {}
 
@@ -152,7 +154,11 @@ export class UploadService {
       await this.queue.send(tx, 'NORMALIZE', { videoId: id });
       return true;
     });
-    if (changed) return this.completed(id, size);
+    if (changed) {
+      // Not awaited: the upload is complete either way.
+      void this.waker.wake(id, 'NORMALIZE');
+      return this.completed(id, size);
+    }
 
     const current = await this.prisma.video.findUnique({ where: { id } });
     if (!current) {
