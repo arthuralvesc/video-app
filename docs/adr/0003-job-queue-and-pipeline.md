@@ -27,12 +27,14 @@ Stages run in order, and each one queues the next:
 - **Repeat-safe:** each stage replaces its previous output, so running it twice gives the same result.
 - **Crash recovery:** running jobs send heartbeats. A check every minute finds stages whose job stopped without finishing and schedules the next attempt.
 - **Time limits:** set per stage, since pg-boss's 15 min default is too short. NORMALIZE gets 3 h and runs one at a time.
-- **Polling:** every 2 s, so retries start within 5 s of their scheduled time.
+- **Polling:** every 2 s, so retries start within 5 s of their scheduled time, but only while there is work. Constant polling would keep Neon awake all month (about 183 CU-hours at the smallest size, and the Free plan stops at 100). The worker sleeps, with no database connections, when two checks 30 s apart find no waiting, delayed or running job.
+- **Waking:** after queuing a job, the API sends `POST /wake` to the worker over HTTP. A PostgreSQL notification can't do it: the open connection it needs is lost when Neon sleeps. The worker also checks the queue at startup and every 90 minutes, in case a request was lost.
 
 ## Consequences
 
 - No Redis to run, and no state where data is saved but its job is lost.
-- Constant polling keeps Neon from scaling to zero, so budget for an always-on database.
+- Neon can scale to zero while there is no work, so compute follows real use.
+- If every wake request fails, a job can wait up to 90 minutes.
 - A long conversion interrupted by a deploy starts over and uses one of its attempts.
 - One conversion at a time means simultaneous uploads wait their turn. A conversion retry can also wait behind another video, so FR-2's 5 s applies only when the worker is free.
 

@@ -8,13 +8,15 @@ Today `POST /videos/:id/complete` moves a video to `UPLOADED` and nothing follow
 
 **Not here:** stage rows, order, states and retries (#14); heartbeats and crash recovery (#15); ffmpeg work (#16).
 
-## Three PRs, in order
+## Five PRs, in order
 
-Each branches from an updated `main`, never stacked, and stays under 400 lines.
+Each stays under 400 lines. The planned 13c was too big, so it became 13c, 13d and 13e.
 
 - **13a**, branch `0013a-job-queue`: pg-boss's tables, queue wrapper
 - **13b**, branch `0013b-queue-on-completion`: completing an upload queues the first job
-- **13c**, branch `0013c-worker`: worker, waking it, CI check, deployment
+- **13c**, branch `0013c-worker`: worker
+- **13d**, branch `0013d-worker-sleep`: sleeping and `/wake`
+- **13e**, branch `0013e-wake-from-api`: API wake, `WORKER_URL`, CI and docs
 
 ## Decisions
 
@@ -75,7 +77,7 @@ Step 3 fixes an existing bug: when two completions overlap, the slower one delet
 - Two overlapping completions (the second finishes while the first is in `headObject`): both 200, the file exists, one job.
 - **Two existing UP-6 tests must change**, because they spy on `prisma.video.updateMany`, which a transaction bypasses. "Retried after a failure past assembly" fails through `QueueService.send` instead. "Removes the file when the video is deleted during completion" deletes the row from a `StorageService.headObject` spy. Their assertions stay the same. Do this in the test commit: tests are locked after it.
 
-## 13c: worker
+## 13c, 13d and 13e: worker
 
 ### Code
 
@@ -111,13 +113,11 @@ In `upload-resume.int.spec.ts`: completing calls `/wake` after the commit, and s
 - ADR 0003: polling happens only while there is work, and why; the consequence about Neon never sleeping no longer applies.
 - `docs/deploy.md`: the settings below. `AGENTS.md`: `npm run dev:worker` and the `pg-boss` pin.
 
-If 13c goes over 400 lines, move the CI and docs changes to 13d and create the service after that.
-
 ### Railway
 
-**Before merging 13c**, add `WORKER_URL` = `http://worker.railway.internal:4001` to `api`. Without it, the new API refuses to start.
+**Before merging 13e**, add `WORKER_URL` = `http://worker.railway.internal:4001` to `api`. Without it, the new API refuses to start.
 
-**After merging 13c**, create the service `worker` with the same repository, branch, Dockerfile, watch paths, region, pre-deploy command, healthcheck path (`/health`), Wait for CI, restart policy, 1 replica and serverless off as `api`. Differences:
+**After merging 13e**, create the service `worker` with the same repository, branch, Dockerfile, watch paths, region, pre-deploy command, healthcheck path (`/health`), Wait for CI, restart policy, 1 replica and serverless off as `api`. Differences:
 - **Start command** `node dist/app/worker`. Not through npm, which may not pass on the stop signal.
 - **Draining time 30 s.** The default of 0 kills the worker without a clean stop.
 - **No public domain.**
@@ -127,9 +127,9 @@ Neon needs no change.
 
 ## Verification
 
-From the root, `docker compose up -d --wait`. From `api/`, for each PR: `npm run check`, `npm run test:int` and `npm run test:e2e`. Check the test counts, because a mistyped path still exits 0. For 13b and 13c, also `npm run test:e2e` from `app/`, whose browser tests complete real uploads.
+From the root, `docker compose up -d --wait`. From `api/`, for each PR: `npm run check`, `npm run test:int` and `npm run test:e2e`. Check the test counts, because a mistyped path still exits 0. For 13b to 13e, also `npm run test:e2e` from `app/`, whose browser tests complete real uploads.
 
-After deploying 13c:
+After deploying 13e:
 - Upload a small video. `pgboss.job` has one `NORMALIZE` job in state `created`, and the API log has no `worker.wake_failed`.
 - About 5 minutes after the last request, Neon shows the compute as idle. Check its CU-hours again after a week.
 - Redeploy the worker: the old one ends without a kill.
