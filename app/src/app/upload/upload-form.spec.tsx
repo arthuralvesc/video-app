@@ -165,7 +165,7 @@ describe('a new upload', () => {
   );
 });
 
-it('US-6: an interrupted upload is logged with the video and stage, never the title, file name, token or URL', async () => {
+it('US-6: an interrupted upload is logged with the video, stage and attempt, never the title, file name, token or URL', async () => {
   await start();
   respond(200, 403); // A 403 from storage isn't retried.
   expect(await screen.findByText(/interrupted/i)).toBeDefined();
@@ -177,7 +177,13 @@ it('US-6: an interrupted upload is logged with the video and stage, never the ti
   expect(logged).toEqual([
     [
       'Upload failed:',
-      { videoId: id, stage: 'send', error: 'PartError', status: 403 },
+      {
+        videoId: id,
+        stage: 'send',
+        attempt: 1,
+        error: 'PartError',
+        status: 403,
+      },
     ],
   ]);
   expect(
