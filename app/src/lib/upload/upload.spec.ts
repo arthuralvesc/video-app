@@ -1,3 +1,4 @@
+import { inspect } from 'node:util';
 import { FakeXhr } from './fake-xhr';
 import { completeUpload, startUpload, titleFromFileName } from './upload';
 
@@ -65,7 +66,11 @@ describe('completeUpload', () => {
     'POST /videos/v1/complete',
   ];
 
-  it('UP-5: a 409 leads to one resume, the missing parts and a second complete', async () => {
+  beforeEach(() => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('UP-5: a 409 leads to a warning, one resume, the missing parts and a second complete', async () => {
     answer([409, {}], [200, resumed], [200, completed]);
     const result = complete();
     await vi.waitFor(() => expect(FakeXhr.sent).toHaveLength(1));
@@ -75,6 +80,12 @@ describe('completeUpload', () => {
     await expect(result).resolves.toEqual(completed);
     expect(FakeXhr.sent[0]!.url).toBe(signedUrl);
     expect(calls()).toEqual(twice);
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [
+        'Resuming an incomplete upload:',
+        { videoId: 'v1', stage: 'upload', attempt: 1 },
+      ],
+    ]);
   });
 
   it('UP-5: a second 409 rejects', async () => {
@@ -120,7 +131,10 @@ it('US-6: errors and the console never contain the signed URL, title or file nam
       /secret|My title|private-name/,
     );
   }
-  for (const spy of spies) expect(spy).not.toHaveBeenCalled();
+  const logged = spies.flatMap((spy) => spy.mock.calls);
+  expect(inspect(logged, { depth: null })).not.toMatch(
+    /secret|My title|private-name/,
+  );
 });
 
 it.each([
