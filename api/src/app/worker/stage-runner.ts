@@ -19,8 +19,9 @@ export const STAGE_HANDLERS = Symbol('STAGE_HANDLERS');
 /** Declared in run order. */
 const STAGES = Object.values(Stage);
 
-/** Prisma's 5 s could throw away a 2 h conversion over a slow save or a lock. */
-const FINISH_TIMEOUT_MS = 30_000;
+/** Prisma's 5 s could throw away a 2 h conversion over a slow save or a lock,
+ * or lose its failure and leave the stage `RUNNING`. */
+const RECORD_TIMEOUT_MS = 30_000;
 
 /** After the 1st, 2nd and 3rd failed attempts (FR-2). The 4th is final. */
 const RETRY_SECONDS = [10, 20, 30];
@@ -45,8 +46,9 @@ export class StageRunner {
     job: StageJob & { signal: AbortSignal },
   ): Promise<void> {
     const { videoId } = job;
+    let attempt: number | undefined;
     try {
-      const attempt = await this.start(stage, videoId);
+      attempt = await this.start(stage, videoId);
       try {
         // Outside any transaction: this can take hours.
         const save = await handler(job);
@@ -57,7 +59,13 @@ export class StageRunner {
       }
     } catch (error) {
       if (!(error instanceof StageSkipped)) throw error;
-      this.logger.log({ event: 'stage.skipped', videoId, stage });
+      this.logger.log({
+        event: 'stage.skipped',
+        videoId,
+        stage,
+        // None if the job never started an attempt.
+        ...(attempt && { attempt }),
+      });
     }
   }
 
@@ -110,7 +118,7 @@ export class StageRunner {
         await save?.(tx);
         if (next) await this.queue.send(tx, next, { videoId });
       },
-      { timeout: FINISH_TIMEOUT_MS },
+      { timeout: RECORD_TIMEOUT_MS },
     );
   }
 
@@ -124,26 +132,29 @@ export class StageRunner {
     const permanent = error instanceof PermanentError;
     const startAfter = permanent ? undefined : RETRY_SECONDS[attempt - 1];
     const reason = permanent ? error.reason : PROCESSING_FAILED;
-    await this.prisma.$transaction(async (tx) => {
-      const video = await tx.video.updateMany({
-        where: { id: videoId, state: 'PROCESSING' },
-        data: { state: startAfter ? 'PROCESSING' : 'FAILED' },
-      });
-      if (video.count === 0) throw new StageSkipped();
+    await this.prisma.$transaction(
+      async (tx) => {
+        const video = await tx.video.updateMany({
+          where: { id: videoId, state: 'PROCESSING' },
+          data: { state: startAfter ? 'PROCESSING' : 'FAILED' },
+        });
+        if (video.count === 0) throw new StageSkipped();
 
-      // No row either if the finish committed but its answer was lost.
-      const failed = await tx.videoStage.updateMany({
-        where: { videoId, stage, state: 'RUNNING', attempts: attempt },
-        data: startAfter
-          ? { state: 'PENDING' }
-          : { state: 'FAILED', error: reason },
-      });
-      if (failed.count === 0) throw new StageSkipped();
+        // No row either if the finish committed but its answer was lost.
+        const failed = await tx.videoStage.updateMany({
+          where: { videoId, stage, state: 'RUNNING', attempts: attempt },
+          data: startAfter
+            ? { state: 'PENDING' }
+            : { state: 'FAILED', error: reason },
+        });
+        if (failed.count === 0) throw new StageSkipped();
 
-      if (startAfter) {
-        await this.queue.send(tx, stage, { videoId }, { startAfter });
-      }
-    });
+        if (startAfter) {
+          await this.queue.send(tx, stage, { videoId }, { startAfter });
+        }
+      },
+      { timeout: RECORD_TIMEOUT_MS },
+    );
     this.logger.warn({
       event: 'stage.failed',
       videoId,
