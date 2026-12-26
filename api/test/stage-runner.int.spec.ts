@@ -159,9 +159,10 @@ const stageEvents = () =>
     .map(([entry]) => entry as { event?: string })
     .filter(({ event }) => event?.startsWith('stage.'));
 
-function expectSkippedOnce(videoId: string) {
+/** `attempt` only if the job started one. */
+function expectSkippedOnce(videoId: string, attempt?: number) {
   expect(stageEvents()).toEqual([
-    { event: 'stage.skipped', videoId, stage: 'NORMALIZE' },
+    { event: 'stage.skipped', videoId, stage: 'NORMALIZE', attempt },
   ]);
   expect(error).not.toHaveBeenCalled();
 }
@@ -331,7 +332,7 @@ describe('stage runner (plan #14)', () => {
     expect(save).not.toHaveBeenCalled();
     expect(await prisma.videoStage.count()).toBe(0);
     expect(await jobs('EXTRACT_AUDIO')).toEqual([]);
-    expectSkippedOnce(videoId);
+    expectSkippedOnce(videoId, 1);
   });
 
   it('discards the results of an attempt that a newer one replaced', async () => {
@@ -350,7 +351,7 @@ describe('stage runner (plan #14)', () => {
     expect(save).not.toHaveBeenCalled();
     expect((await stageStates(videoId))[0]).toEqual(['NORMALIZE', 'RUNNING']);
     expect(await jobs('EXTRACT_AUDIO')).toEqual([]);
-    expectSkippedOnce(videoId);
+    expectSkippedOnce(videoId, 1);
   });
 });
 
@@ -533,7 +534,7 @@ describe('stage failures (plan #14)', () => {
     expect((await getStage(videoId)).state).toBe('SUCCEEDED');
     expect(await jobs('NORMALIZE')).toHaveLength(1);
     expect(await jobs('EXTRACT_AUDIO')).toHaveLength(1);
-    expectSkippedOnce(videoId);
+    expectSkippedOnce(videoId, 1);
   });
 
   it('retries a handler that stops when its job expires', async () => {
@@ -574,7 +575,36 @@ describe('stage failures (plan #14)', () => {
 
     await untilEnded('NORMALIZE');
     expect(await jobs('NORMALIZE')).toHaveLength(1);
-    expectSkippedOnce(videoId);
+    expectSkippedOnce(videoId, 1);
+  });
+
+  it('records a failure that waits over 5 s for a lock (plan #14)', async () => {
+    const videoId = await uploadedVideo();
+    let locked: Promise<unknown> | undefined;
+    const handler: StageHandler = async () => {
+      await new Promise<void>((resolve) => {
+        locked = prisma.$transaction(
+          async (tx) => {
+            await tx.$queryRaw`
+              SELECT id FROM "Video" WHERE id = ${videoId}::uuid FOR UPDATE`;
+            resolve();
+            await sleep(6_000);
+          },
+          { timeout: 10_000 },
+        );
+      });
+      throw new Error('temporary');
+    };
+    await start([['NORMALIZE', handler]]);
+
+    await vi.waitFor(() => expect(locked).toBeDefined(), { timeout: 5_000 });
+    await locked;
+    expect(await untilRetry()).toBe(10);
+    expect(await getStage(videoId)).toMatchObject({
+      state: 'PENDING',
+      attempts: 1,
+    });
+    expect(error).not.toHaveBeenCalled();
   });
 
   it('logs a failure it could not record, and runs the next job', async () => {
