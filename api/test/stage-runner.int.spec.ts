@@ -4,6 +4,7 @@ import { inspect } from 'node:util';
 import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PgBoss, type SendOptions } from 'pg-boss';
+import { LibraryService } from '../src/app/videos/library.service.js';
 import { PermanentError } from '../src/app/worker/stage-errors.js';
 import {
   STAGE_HANDLERS,
@@ -380,6 +381,30 @@ describe('stage failures (plan #14)', () => {
       })),
     );
     expect(error).not.toHaveBeenCalled();
+  });
+
+  it('shows the owner the failed stage and reason within 10 s of the 4th failure (FR-3)', async () => {
+    const videoId = await uploadedVideo();
+    const library = new LibraryService(prisma as PrismaService);
+    let failedAt = 0;
+    const handler: StageHandler = async () => {
+      failedAt = performance.now();
+      throw new Error('temporary');
+    };
+    await start([['NORMALIZE', handler]]);
+
+    await runRetries();
+    await vi.waitFor(
+      async () => {
+        expect(await library.get('user_test', videoId)).toMatchObject({
+          state: 'FAILED',
+          failure: { stage: 'NORMALIZE', reason: 'processing failed' },
+        });
+      },
+      { timeout: 15_000, interval: 25 },
+    );
+    expect(performance.now() - failedAt).toBeLessThan(10_000);
+    expect((await getStage(videoId)).attempts).toBe(4);
   });
 
   it('succeeds on the 4th attempt and queues the next stage (FR-1)', async () => {
