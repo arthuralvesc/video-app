@@ -110,7 +110,9 @@ let log: ReturnType<typeof spyOnLog>;
 let error: ReturnType<typeof spyOnLog>;
 
 function expectSkippedOnce(videoId: string) {
-  expect(log.mock.calls).toEqual([
+  // Nest logs its startup as plain strings.
+  const events = log.mock.calls.filter(([entry]) => typeof entry === 'object');
+  expect(events).toEqual([
     [{ event: 'stage.skipped', videoId, stage: 'NORMALIZE' }],
   ]);
   expect(error).not.toHaveBeenCalled();
