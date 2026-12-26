@@ -64,13 +64,18 @@ export class QueueService implements OnModuleDestroy {
     return this.starting;
   }
 
-  /** Queues a job in the caller's transaction. Call `ready()` before opening it. */
+  /** Queues a job in the caller's transaction. Call `ready()` before opening it.
+   * `startAfter` is in seconds, from the start of that transaction. */
   async send(
     tx: Prisma.TransactionClient,
     queue: QueueName,
     job: StageJob,
+    options: { startAfter?: number } = {},
   ): Promise<void> {
-    const id = await this.boss.send(queue, job, { db: fromPrisma(tx) });
+    const id = await this.boss.send(queue, job, {
+      ...options,
+      db: fromPrisma(tx),
+    });
     if (!id) throw new Error(`pg-boss returned no job ID for ${queue}`);
   }
 
