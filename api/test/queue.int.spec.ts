@@ -112,10 +112,26 @@ describe('job queue (plan #13)', () => {
 
     await Promise.all([queue.ready(), queue.ready()]);
 
-    expect(createQueue).toHaveBeenCalledTimes(1);
+    expect(createQueue).toHaveBeenCalledTimes(5); // Once per stage.
     expect(await queue.boss.getQueue('NORMALIZE')).toMatchObject(
       normalizeOptions,
     );
+  });
+
+  it.each([
+    ['NORMALIZE', 3 * 60 * 60],
+    ['EXTRACT_AUDIO', 60 * 60],
+    ['TRANSCRIBE', 60 * 60],
+    ['ENRICH', 15 * 60],
+    ['EMBED', 15 * 60],
+  ])('has a queue for %s (plan #14)', async (stage, expireInSeconds) => {
+    const queue = await createQueueService();
+    await queue.ready();
+
+    expect(await queue.boss.getQueue(stage)).toMatchObject({
+      ...normalizeOptions,
+      expireInSeconds,
+    });
   });
 
   it('replaces the options of an existing queue, also after a stop', async () => {
