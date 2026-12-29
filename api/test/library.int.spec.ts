@@ -128,6 +128,7 @@ describe('GET /videos and GET /videos/:id (plan #11)', () => {
       sizeBytes: 10_000_000_000,
       createdAt: createdAt.toISOString(),
       isOwner: false,
+      failure: null,
     };
 
     expect(await list(OTHER)).toEqual({ videos: [expected], nextCursor: null });
@@ -200,6 +201,76 @@ describe('GET /videos and GET /videos/:id (plan #11)', () => {
 
     expect((await get('/videos', null)).status).toBe(401);
     expect((await get(`/videos/${id}`, null)).status).toBe(401);
+  });
+});
+
+describe('the failure in a video answer (plan #14)', () => {
+  const create = (
+    state: 'PROCESSING' | 'FAILED',
+    transcribe: Pick<Prisma.VideoStageCreateManyInput, 'state' | 'attempts'> & {
+      error?: string;
+    },
+  ) =>
+    prisma.video.create({
+      data: {
+        ...row({ state }),
+        stages: {
+          create: [
+            { stage: 'NORMALIZE', state: 'SUCCEEDED', attempts: 1 },
+            { stage: 'EXTRACT_AUDIO', state: 'SUCCEEDED', attempts: 2 },
+            { stage: 'TRANSCRIBE', ...transcribe },
+            { stage: 'ENRICH' },
+            { stage: 'EMBED' },
+          ],
+        },
+      },
+    });
+
+  /** The owner's list, details and edit answers for their only video. */
+  async function ownerAnswers(id: string) {
+    const [listed] = (await list(OWNER)).videos;
+    const details = await get(`/videos/${id}`, OWNER);
+    const edited = await patch(id, OWNER, { title: 'Aula' });
+    expect([details.status, edited.status]).toEqual([200, 200]);
+    return [listed, await details.json(), await edited.json()] as {
+      state: string;
+      failure: unknown;
+    }[];
+  }
+
+  it('FR-3: the owner sees the failed stage and its reason; others get 404', async () => {
+    const { id } = await create('FAILED', {
+      state: 'FAILED',
+      attempts: 4,
+      error: 'processing failed',
+    });
+
+    for (const answer of await ownerAnswers(id)) {
+      expect(answer.state).toBe('FAILED');
+      expect(answer.failure).toEqual({
+        stage: 'TRANSCRIBE',
+        reason: 'processing failed',
+      });
+      expect(answer).not.toHaveProperty('stages');
+    }
+
+    expect(await list(OTHER)).toEqual({ videos: [], nextCursor: null });
+    expect((await get(`/videos/${id}`, OTHER)).status).toBe(404);
+    const edit = await patch(id, OTHER, { title: 'Nova' });
+    expect(edit.status).toBe(404);
+    expect(await edit.text()).not.toContain('processing failed');
+  });
+
+  it('FR-3: there is no failure while a stage waits for its retry', async () => {
+    const { id } = await create('PROCESSING', {
+      state: 'PENDING',
+      attempts: 2,
+    });
+
+    for (const answer of await ownerAnswers(id)) {
+      expect(answer.state).toBe('PROCESSING');
+      expect(answer.failure).toBeNull();
+    }
   });
 });
 

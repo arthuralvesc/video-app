@@ -3,7 +3,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { Prisma } from '../../db/generated/client.js';
+import type { Prisma, Stage } from '../../db/generated/client.js';
 import { PrismaService } from '../../db/prisma.service.js';
 import {
   PAGE_SIZE,
@@ -24,17 +24,20 @@ const videoFields = {
   durationMs: true,
   sizeBytes: true,
   createdAt: true,
+  stages: { where: { state: 'FAILED' }, select: { stage: true, error: true } },
 } satisfies Prisma.VideoSelect;
 
 type VideoRow = Prisma.VideoGetPayload<{ select: typeof videoFields }>;
 
 export interface VideoDetails extends Omit<
   VideoRow,
-  'ownerId' | 'sizeBytes' | 'createdAt'
+  'ownerId' | 'sizeBytes' | 'createdAt' | 'stages'
 > {
   sizeBytes: number;
   createdAt: string;
   isOwner: boolean;
+  /** Why the video failed; null in any other state (FR-3). */
+  failure: { stage: Stage; reason: string | null } | null;
 }
 
 export interface VideoPage {
@@ -80,14 +83,13 @@ export class LibraryService {
     id: string,
     changes: EditVideo,
   ): Promise<VideoDetails> {
-    const [row] = await this.prisma.video.updateManyAndReturn({
+    const { count } = await this.prisma.video.updateMany({
       where: { id, ownerId: userId },
       data: changes,
-      select: videoFields,
     });
-    if (row) return toDetails(userId, row);
-    await this.get(userId, id);
-    throw new ForbiddenException();
+    const video = await this.get(userId, id);
+    if (count === 0) throw new ForbiddenException();
+    return video;
   }
 }
 
@@ -98,15 +100,18 @@ function after({ createdAt, id }: LibraryCursor): Prisma.VideoWhereInput {
   };
 }
 
-/** Says whether the caller owns the video, never who does. */
+/** Says whether the caller owns the video, never who does. Only a failed video,
+ * which only its owner can see, has a failure. */
 function toDetails(
   userId: string,
-  { ownerId, sizeBytes, createdAt, ...video }: VideoRow,
+  { ownerId, sizeBytes, createdAt, stages, ...video }: VideoRow,
 ): VideoDetails {
+  const failed = video.state === 'FAILED' ? stages[0] : undefined;
   return {
     ...video,
     sizeBytes: Number(sizeBytes),
     createdAt: createdAt.toISOString(),
     isOwner: ownerId === userId,
+    failure: failed ? { stage: failed.stage, reason: failed.error } : null,
   };
 }
