@@ -3,6 +3,7 @@ import { type Prisma, Stage } from '../../db/generated/client.js';
 import { PrismaService } from '../../db/prisma.service.js';
 import { QueueService } from '../../lib/queue/queue.service.js';
 import type { StageJob } from '../../lib/queue/queues.js';
+import { PermanentError, PROCESSING_FAILED } from './stage-errors.js';
 
 /** Database writes only, through `tx`: it runs inside the runner's transaction. */
 export type SaveResults = (tx: Prisma.TransactionClient) => Promise<void>;
@@ -20,6 +21,9 @@ const STAGES = Object.values(Stage);
 
 /** Prisma's 5 s could throw away a 2 h conversion over a slow save or a lock. */
 const FINISH_TIMEOUT_MS = 30_000;
+
+/** After the 1st, 2nd and 3rd failed attempts (FR-2). The 4th is final. */
+const RETRY_SECONDS = [10, 20, 30];
 
 /** Rolls back a transaction whose job no longer applies. */
 class StageSkipped extends Error {}
@@ -43,9 +47,14 @@ export class StageRunner {
     const { videoId } = job;
     try {
       const attempt = await this.start(stage, videoId);
-      // Outside any transaction: this can take hours.
-      const save = await handler(job);
-      await this.finish(stage, videoId, attempt, save);
+      try {
+        // Outside any transaction: this can take hours.
+        const save = await handler(job);
+        await this.finish(stage, videoId, attempt, save);
+      } catch (error) {
+        if (error instanceof StageSkipped) throw error;
+        await this.fail(stage, videoId, attempt, error);
+      }
     } catch (error) {
       if (!(error instanceof StageSkipped)) throw error;
       this.logger.log({ event: 'stage.skipped', videoId, stage });
@@ -103,5 +112,46 @@ export class StageRunner {
       },
       { timeout: FINISH_TIMEOUT_MS },
     );
+  }
+
+  /** Schedules a retry, or fails the video. If this throws, the stage stays `RUNNING`. */
+  private async fail(
+    stage: Stage,
+    videoId: string,
+    attempt: number,
+    error: unknown,
+  ): Promise<void> {
+    const permanent = error instanceof PermanentError;
+    const startAfter = permanent ? undefined : RETRY_SECONDS[attempt - 1];
+    const reason = permanent ? error.reason : PROCESSING_FAILED;
+    await this.prisma.$transaction(async (tx) => {
+      const video = await tx.video.updateMany({
+        where: { id: videoId, state: 'PROCESSING' },
+        data: { state: startAfter ? 'PROCESSING' : 'FAILED' },
+      });
+      if (video.count === 0) throw new StageSkipped();
+
+      // No row either if the finish committed but its answer was lost.
+      const failed = await tx.videoStage.updateMany({
+        where: { videoId, stage, state: 'RUNNING', attempts: attempt },
+        data: startAfter
+          ? { state: 'PENDING' }
+          : { state: 'FAILED', error: reason },
+      });
+      if (failed.count === 0) throw new StageSkipped();
+
+      if (startAfter) {
+        await this.queue.send(tx, stage, { videoId }, { startAfter });
+      }
+    });
+    this.logger.warn({
+      event: 'stage.failed',
+      videoId,
+      stage,
+      attempt,
+      // The name only: the message can hold content (US-6).
+      error: error instanceof Error ? error.name : 'Error',
+      retryInSeconds: startAfter ?? null,
+    });
   }
 }
