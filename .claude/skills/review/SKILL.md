@@ -21,6 +21,7 @@ For every changed file, check for:
   - finished files written without checking that the video still exists (`DE-5`).
 - **Input validation:** User input used without validation (request bodies, route params, title/description limits from `AC-5`, upload sizes).
 - **ADR compliance:** Any deviation from an ADR in `docs/adr/`.
+- **Fix avioding** Code that needs fixing left with a comment suggesting it, instead of applying the fix the moment it is discovered
 - **Error handling:** Swallowed errors that are not logged with a structured log containing `video`, `stage`, and `attempt`.
 
 Return **only** a structured report:
