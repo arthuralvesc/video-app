@@ -1,16 +1,24 @@
 import type { UpdateQueueOptions } from 'pg-boss';
 import type { Stage } from '../../db/generated/client.js';
 
-/** One queue per stage (ADR 0003), only for stages that exist so far. */
+/** One queue per stage (ADR 0003). Jobs wait there until the stage has a handler. */
 export const QUEUES = {
-  NORMALIZE: {
+  NORMALIZE: options(3 * 60 * 60),
+  EXTRACT_AUDIO: options(60 * 60),
+  TRANSCRIBE: options(60 * 60),
+  ENRICH: options(15 * 60),
+  EMBED: options(15 * 60),
+} satisfies Record<Stage, UpdateQueueOptions>;
+
+function options(expireInSeconds: number) {
+  return {
     // The app schedules retries.
     retryLimit: 0,
-    expireInSeconds: 3 * 60 * 60,
+    expireInSeconds,
     // The default of 14 days could delete jobs still waiting for #16.
     retentionSeconds: 90 * 24 * 60 * 60,
-  },
-} satisfies Partial<Record<Stage, UpdateQueueOptions>>;
+  };
+}
 
 export type QueueName = keyof typeof QUEUES;
 
