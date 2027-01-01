@@ -158,7 +158,7 @@ async function retryByHand(videoId: string) {
     registerInstance: false,
   });
   const wake = async () => app!.get(WorkerService).wake();
-  const waker = { wake } as WorkerWaker;
+  const waker = { wake } as unknown as WorkerWaker;
   const retries = new RetryService(db, new LibraryService(db), queue, waker);
   try {
     await retries.retry('user_test', videoId);
