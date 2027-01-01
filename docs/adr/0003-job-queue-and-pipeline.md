@@ -25,7 +25,7 @@ Stages run in order, and each one queues the next:
 - **Retries:** 3 automatic retries, 10 s, 20 s and 30 s after each failure, then the video fails. The app schedules each retry as a delayed job, with pg-boss's own retries turned off. Manual retry starts again at the failed stage.
 - **Permanent errors:** too long, unsupported file, no speech, or unsupported language fail at once, without retries.
 - **Repeat-safe:** each stage replaces its previous output, so running it twice gives the same result.
-- **Crash recovery:** running jobs send heartbeats. A check every minute finds stages whose job stopped without finishing and schedules the next attempt.
+- **Crash recovery:** running jobs send heartbeats, and one that sends none for 120 s has stopped. While the worker is awake, a check every 30 s finds stages whose job stopped without finishing and schedules the next attempt.
 - **Time limits:** set per stage, since pg-boss's 15 min default is too short. NORMALIZE gets 3 h and runs one at a time.
 - **Polling:** every 2 s, so retries start within 5 s of their scheduled time, but only while there is work. Constant polling would keep Neon awake all month (about 183 CU-hours at the smallest size, and the Free plan stops at 100). The worker sleeps, with no database connections, when two checks 30 s apart find no waiting, delayed or running job.
 - **Waking:** after queuing a job, the API sends `POST /wake` to the worker over HTTP. A PostgreSQL notification can't do it: the open connection it needs is lost when Neon sleeps. The worker also checks the queue at startup and every 90 minutes, in case a request was lost.

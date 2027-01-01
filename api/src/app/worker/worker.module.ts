@@ -5,6 +5,7 @@ import { QueueModule } from '../../lib/queue/queue.module.js';
 import { SettingsModule } from '../../lib/settings/settings.module.js';
 import type { Settings } from '../../lib/settings/settings.js';
 import { HealthController } from '../health/health.controller.js';
+import { StageRecovery } from './stage-recovery.js';
 import {
   STAGE_HANDLERS,
   type StageHandler,
@@ -24,6 +25,7 @@ import {
   providers: [
     WorkerService,
     StageRunner,
+    StageRecovery,
     // Empty until #16: jobs wait in the queue.
     { provide: STAGE_HANDLERS, useValue: new Map() },
     {
