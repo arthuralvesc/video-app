@@ -6,6 +6,7 @@ import { Test } from '@nestjs/testing';
 import { PgBoss, type SendOptions } from 'pg-boss';
 import { LibraryService } from '../src/app/videos/library.service.js';
 import { PermanentError } from '../src/app/worker/stage-errors.js';
+import { StageRecovery } from '../src/app/worker/stage-recovery.js';
 import {
   STAGE_HANDLERS,
   type StageHandler,
@@ -64,6 +65,9 @@ async function start(handlers: [Stage, StageHandler][], timings = timing) {
     .useValue(new Map(handlers))
     .overrideProvider(WORKER_TIMING)
     .useValue(timings)
+    // Some tests leave a stage without a job on purpose.
+    .overrideProvider(StageRecovery)
+    .useValue({ recover: async () => {} })
     .compile();
   app = module.createNestApplication({ logger: false });
   await app.listen(0, '127.0.0.1');
