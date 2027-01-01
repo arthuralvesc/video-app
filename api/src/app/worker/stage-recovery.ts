@@ -26,19 +26,36 @@ export class StageRecovery {
     @Inject(StageRunner) private readonly runner: StageRunner,
   ) {}
 
-  /** Needs a started queue. */
+  /** Needs a started queue. One video's error doesn't stop the others, but is
+   * thrown at the end, so that the worker stays awake and tries again. */
   async recover(): Promise<void> {
+    const errors: unknown[] = [];
     for (const stopped of await this.findStopped(this.prisma)) {
       const { videoId, stage, state, attempts } = stopped;
-      if (state === 'PENDING') await this.requeue(videoId);
-      else
-        await this.runner
-          .fail(stage, videoId, attempts, new StageInterrupted())
-          .catch((error: unknown) => {
-            // Skipped: the attempt ended meanwhile.
-            if (!(error instanceof StageSkipped)) throw error;
-          });
+      try {
+        if (state === 'PENDING') await this.requeue(videoId);
+        else
+          await this.runner.fail(
+            stage,
+            videoId,
+            attempts,
+            new StageInterrupted(),
+          );
+      } catch (error) {
+        // The attempt ended meanwhile.
+        if (error instanceof StageSkipped) continue;
+        errors.push(error);
+        this.logger.error({
+          event: 'stage.recovery_failed',
+          videoId,
+          stage,
+          attempt: attempts,
+          // The name only: the message can hold content (US-6).
+          error: error instanceof Error ? error.name : 'Error',
+        });
+      }
     }
+    if (errors.length > 0) throw errors[0];
   }
 
   /** Uses no attempt, because none started. */
