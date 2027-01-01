@@ -15,6 +15,8 @@ function options(expireInSeconds: number) {
     // The app schedules retries.
     retryLimit: 0,
     expireInSeconds,
+    // A job without a heartbeat for this long has crashed (FR-8).
+    heartbeatSeconds: 120,
     // The default of 14 days could delete jobs still waiting for #16.
     retentionSeconds: 90 * 24 * 60 * 60,
   };

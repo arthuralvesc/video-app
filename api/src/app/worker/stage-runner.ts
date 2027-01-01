@@ -21,13 +21,13 @@ const STAGES = Object.values(Stage);
 
 /** Prisma's 5 s could throw away a 2 h conversion over a slow save or a lock,
  * or lose its failure and leave the stage `RUNNING`. */
-const RECORD_TIMEOUT_MS = 30_000;
+export const RECORD_TIMEOUT_MS = 30_000;
 
 /** After the 1st, 2nd and 3rd failed attempts (FR-2). The 4th is final. */
 const RETRY_SECONDS = [10, 20, 30];
 
 /** Rolls back a transaction whose job no longer applies. */
-class StageSkipped extends Error {}
+export class StageSkipped extends Error {}
 
 /** Records a stage's progress and queues the next one (ADR 0003).
  * Transactions update the video first, then the stage, to avoid deadlocks. */
@@ -123,7 +123,7 @@ export class StageRunner {
   }
 
   /** Schedules a retry, or fails the video. If this throws, the stage stays `RUNNING`. */
-  private async fail(
+  async fail(
     stage: Stage,
     videoId: string,
     attempt: number,

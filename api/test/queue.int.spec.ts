@@ -18,6 +18,7 @@ const settings = loadSettings({
 const normalizeOptions = {
   retryLimit: 0,
   expireInSeconds: 3 * 60 * 60,
+  heartbeatSeconds: 120,
   retentionSeconds: 90 * 24 * 60 * 60,
 };
 

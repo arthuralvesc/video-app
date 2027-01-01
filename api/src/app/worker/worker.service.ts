@@ -10,6 +10,7 @@ import {
 import { PrismaService } from '../../db/prisma.service.js';
 import { QueueService } from '../../lib/queue/queue.service.js';
 import type { QueueName, StageJob } from '../../lib/queue/queues.js';
+import { StageRecovery } from './stage-recovery.js';
 
 export type JobHandler = (
   job: StageJob & { signal: AbortSignal },
@@ -21,6 +22,7 @@ export const WORKER_TIMING = Symbol('WORKER_TIMING');
 
 export const workerTiming = {
   pollSeconds: 2,
+  heartbeatRefreshSeconds: 20,
   idleCheckMs: 30_000,
   /** In case a wake request was lost. */
   recheckMs: 90 * 60_000,
@@ -43,6 +45,7 @@ export class WorkerService implements OnApplicationBootstrap, OnModuleDestroy {
     @Inject(WORKER_TIMING) private readonly timing: typeof workerTiming,
     @Inject(QueueService) private readonly queue: QueueService,
     @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(StageRecovery) private readonly recovery: StageRecovery,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -93,7 +96,11 @@ export class WorkerService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const [stage, handler] of this.handlers) {
       await this.queue.boss.work<StageJob>(
         stage,
-        { pollingIntervalSeconds: this.timing.pollSeconds, batchSize: 1 },
+        {
+          pollingIntervalSeconds: this.timing.pollSeconds,
+          heartbeatRefreshSeconds: this.timing.heartbeatRefreshSeconds,
+          batchSize: 1,
+        },
         async ([job]) => {
           if (job) await this.handle(stage, handler, job);
         },
@@ -140,6 +147,8 @@ export class WorkerService implements OnApplicationBootstrap, OnModuleDestroy {
    * A shutdown ends it early, so that a stuck database can't hold it up. */
   private async hasWork(): Promise<boolean> {
     try {
+      // First, so that a recovered stage counts as work.
+      await Promise.race([this.recovery.recover(), this.shutdownStarted]);
       const query = this.prisma.$queryRaw<{ busy: boolean }[]>`
         SELECT EXISTS (
           SELECT 1 FROM pgboss.job
