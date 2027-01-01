@@ -17,6 +17,7 @@ import {
   type StageState,
   type VideoState,
 } from '../src/db/generated/client.js';
+import { QueueService } from '../src/lib/queue/queue.service.js';
 import { QUEUES } from '../src/lib/queue/queues.js';
 import { loadSettings } from '../src/lib/settings/settings.js';
 import { prisma, truncateAll } from './support/db.js';
@@ -264,6 +265,56 @@ describe('crash recovery (plan #15)', () => {
     );
     expect(handler).toHaveBeenCalledTimes(1);
     expect(logged).toEqual([]);
+  });
+
+  it('sends heartbeats at the configured interval (FR-8)', async () => {
+    const videoId = await createVideo('UPLOADED');
+    // With this limit, pg-boss's default interval is 60 s.
+    await send('NORMALIZE', videoId, { heartbeatSeconds: 120 });
+    let finish = () => {};
+    const running = new Promise<void>((resolve) => (finish = resolve));
+    await start([['NORMALIZE', () => running]]);
+
+    try {
+      await until(async () =>
+        expect(
+          await prisma.$queryRaw`
+            SELECT 1 AS sent FROM pgboss.job
+            WHERE heartbeat_on > started_on + interval '500 ms'`,
+        ).toEqual([{ sent: 1 }]),
+      );
+    } finally {
+      finish();
+    }
+  });
+
+  it('recovers the other videos when one fails, and tries it again (FR-8, US-6)', async () => {
+    const stage = 'NORMALIZE';
+    const ids = [await claimedVideo(stage), await claimedVideo(stage)];
+    const recovery = await startIdle();
+    vi.spyOn(app!.get(QueueService), 'send').mockRejectedValueOnce(
+      new TypeError('private'),
+    );
+
+    // Still rejects, so that the worker stays awake to try again.
+    await expect(recovery.recover()).rejects.toThrow(TypeError);
+    const [job, ...others] = (await waitingJobs()) as { videoId: string }[];
+    expect(others).toEqual([]);
+    const recovered = job!.videoId;
+    const failed = ids.find((id) => id !== recovered)!;
+    expect(logged).toEqual([
+      {
+        event: 'stage.recovery_failed',
+        videoId: failed,
+        stage,
+        attempt: 1,
+        error: 'TypeError',
+      },
+      interrupted(recovered, stage),
+    ]);
+
+    await recovery.recover();
+    expect(await waitingJobs()).toHaveLength(2);
   });
 
   it('queues one job per video when two checks overlap, and logs no content (FR-8, US-6)', async () => {
