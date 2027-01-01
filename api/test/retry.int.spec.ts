@@ -223,6 +223,18 @@ describe('POST /videos/:id/retry (plan #15)', () => {
     expect(await jobs()).toEqual([jobFor(before.id)]);
   });
 
+  it('FR-4: a failed video with no failed stage gets 500 and stays failed', async () => {
+    const id = await createVideo();
+    await prisma.videoStage.updateMany({
+      where: { videoId: id, state: 'FAILED' },
+      data: { state: 'PENDING' },
+    });
+    const before = await stored(id);
+
+    expect((await retry(id)).status).toBe(500);
+    await expectUnchanged(before);
+  });
+
   it('FR-4: wakes the worker once, after the retry and its job are committed', async () => {
     const id = await createVideo();
     const seen: unknown[] = [];
