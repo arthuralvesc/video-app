@@ -19,6 +19,7 @@ import {
   type VideoDetails,
   type VideoPage,
 } from './library.service.js';
+import { RetryService } from './retry.service.js';
 import {
   UploadService,
   type CompletedUpload,
@@ -51,6 +52,7 @@ export class VideosController {
   constructor(
     private readonly uploads: UploadService,
     private readonly library: LibraryService,
+    private readonly retries: RetryService,
   ) {}
 
   /** Ready videos and the caller's own, newest first (AC-2, AC-3). */
@@ -109,5 +111,15 @@ export class VideosController {
     @Param('id', videoId) id: string,
   ): Promise<CompletedUpload> {
     return this.uploads.complete(userId, id);
+  }
+
+  /** Restarts a failed video at its failed stage; owner only (AC-4, FR-4). */
+  @Post(':id/retry')
+  @HttpCode(200)
+  retry(
+    @CurrentUser() userId: string,
+    @Param('id', videoId) id: string,
+  ): Promise<VideoDetails> {
+    return this.retries.retry(userId, id);
   }
 }

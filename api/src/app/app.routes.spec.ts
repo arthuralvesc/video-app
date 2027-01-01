@@ -59,6 +59,7 @@ describe('routes', () => {
         'GET /videos',
         'GET /videos/:id',
         'PATCH /videos/:id',
+        'POST /videos/:id/retry',
       ]),
     );
     expect(

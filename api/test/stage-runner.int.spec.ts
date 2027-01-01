@@ -5,6 +5,8 @@ import { type INestApplication, Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { PgBoss, type SendOptions } from 'pg-boss';
 import { LibraryService } from '../src/app/videos/library.service.js';
+import { RetryService } from '../src/app/videos/retry.service.js';
+import type { WorkerWaker } from '../src/app/videos/worker-waker.js';
 import { PermanentError } from '../src/app/worker/stage-errors.js';
 import {
   STAGE_HANDLERS,
@@ -13,6 +15,7 @@ import {
 import { WorkerModule } from '../src/app/worker/worker.module.js';
 import {
   WORKER_TIMING,
+  WorkerService,
   workerTiming,
 } from '../src/app/worker/worker.service.js';
 import type { Stage } from '../src/db/generated/client.js';
@@ -145,6 +148,23 @@ async function runRetries() {
       WHERE name = 'NORMALIZE' AND state = 'created'`;
   }
   return delays;
+}
+
+/** The owner's retry, with its own queue connection as in the API. */
+async function retryByHand(videoId: string) {
+  const db = prisma as PrismaService;
+  const queue = new QueueService(settings, {
+    supervise: false,
+    registerInstance: false,
+  });
+  const wake = async () => app!.get(WorkerService).wake();
+  const waker = { wake } as unknown as WorkerWaker;
+  const retries = new RetryService(db, new LibraryService(db), queue, waker);
+  try {
+    await retries.retry('user_test', videoId);
+  } finally {
+    await queue.stop();
+  }
 }
 
 const spyOnLog = (level: 'log' | 'warn' | 'error') =>
@@ -633,5 +653,60 @@ describe('stage failures (plan #14)', () => {
     ]);
     expect((await getStage(videoId)).state).toBe('RUNNING');
     expect((await getStage(nextId)).state).toBe('SUCCEEDED');
+  });
+});
+
+describe('manual retry (plan #15)', () => {
+  it('FR-4: reruns no stage that succeeded, and the video becomes ready', async () => {
+    const videoId = await uploadedVideo();
+    const runs: Stage[] = [];
+    await start(
+      STAGES.map((stage) => [
+        stage,
+        async () => {
+          const again = runs.includes(stage);
+          runs.push(stage);
+          if (stage === 'EXTRACT_AUDIO' && !again) {
+            throw new PermanentError('unsupported file');
+          }
+        },
+      ]),
+    );
+    await untilEnded('EXTRACT_AUDIO');
+    expect((await getVideo(videoId)).state).toBe('FAILED');
+
+    await retryByHand(videoId);
+
+    await untilEnded('EMBED');
+    expect((await getVideo(videoId)).state).toBe('READY');
+    expect(runs).toEqual([
+      'NORMALIZE',
+      'EXTRACT_AUDIO',
+      'EXTRACT_AUDIO',
+      'TRANSCRIBE',
+      'ENRICH',
+      'EMBED',
+    ]);
+  });
+
+  it('FR-5: gives the failed stage exactly 4 more attempts, 10, 20 and 30 s apart', async () => {
+    const videoId = await uploadedVideo();
+    const handler = vi.fn<StageHandler>().mockRejectedValue(new Error());
+    await start([['NORMALIZE', handler]]);
+    await runRetries();
+    await untilEnded('NORMALIZE');
+    expect(handler).toHaveBeenCalledTimes(4);
+
+    await retryByHand(videoId);
+
+    expect(await runRetries()).toEqual([10, 20, 30]);
+    await untilEnded('NORMALIZE');
+    expect(handler).toHaveBeenCalledTimes(8);
+    expect(await getStage(videoId)).toMatchObject({
+      state: 'FAILED',
+      attempts: 4,
+      error: 'processing failed',
+    });
+    expect((await getVideo(videoId)).state).toBe('FAILED');
   });
 });
